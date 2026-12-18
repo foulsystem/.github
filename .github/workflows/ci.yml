@@ -1,0 +1,69 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# Checks of this repository. The shared workflows are called through local
+# paths, so a pull request runs its own version of them. Not the actions
+# (setup-betterleaks, setup-trivy, scan-image): the workflows call them at
+# `@main`.
+
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    # `edited`: the commit check also checks the pull request title.
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/lint-workflows.yml
+
+  commit-check:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/commit-check.yml
+
+  betterleaks:
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/betterleaks.yml
+
+  trivy-fs:
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/trivy-fs.yml
+
+  dependency-review:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dependency-review.yml
+
+  # No package here: tests the workflow's wiring only.
+  trivy-image-scan:
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    uses: ./.github/workflows/trivy-image-scan.yml
+
+  renovate-config:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/renovate-config.yml
+    with:
+      config-files: renovate.json5 renovate.default.json5
