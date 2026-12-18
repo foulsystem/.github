@@ -1,0 +1,165 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-action.json
+
+# Scans one container image for vulnerabilities with Trivy, installed by the
+# setup-trivy action.
+#
+# The image is either `image`, a registry reference, pulled with the runner's
+# registry credentials (docker login), with `platform`; or `oci-layout`, an OCI
+# layout directory holding one single-platform image, the way to scan an image
+# that was built but not pushed (podman save --format oci-dir, buildx --output
+# type=oci,tar=false).
+#
+# Trivy reads its ignore file, `.trivyignore.yaml`, from the working directory.
+# Every finding is logged; the job summary counts them and lists the Critical
+# ones with a fix (not in `baseline`, with one). With `fail: true`, such a
+# finding fails the step: one without a fix is nothing a change can act on. The
+# SARIF output keeps High and Critical findings only: code scanning is for what
+# is worth triaging.
+#
+# `baseline`, for pull requests: the image the scanned one replaces, e.g. its
+# pushed tag, scanned with the same database. Only the findings it doesn't have
+# fail: most come with upstream's binaries (base image, vendor packages), which
+# no change of the caller fixes, and a newly published vulnerability shows up in
+# both. A baseline that can't be scanned, e.g. not pushed yet (a new image, or a
+# version bump), fails nothing: blocking a version bump would keep the older
+# image.
+#
+# Linux x64 and arm64 runners.
+
+name: Scan image
+description: Scan a container image for vulnerabilities with Trivy.
+
+inputs:
+  image:
+    description: Registry reference of the image to scan, e.g. `ghcr.io/owner/name:tag`. Exclusive with `oci-layout`.
+    default: ""
+  oci-layout:
+    description: Path of an OCI layout directory holding the image to scan. Exclusive with `image`.
+    default: ""
+  platform:
+    description: Platform of `image` and `baseline` to scan, e.g. `linux/arm64`. Required with either.
+    default: ""
+  baseline:
+    description: Registry reference of the image the scanned one replaces. With `fail`, only the findings it doesn't have fail.
+    default: ""
+  fail:
+    description: "`true`: fail on a Critical vulnerability with a fix available. `false`: report only."
+    required: true
+
+outputs:
+  sarif:
+    description: Path of Trivy's SARIF report, High and Critical findings only.
+    value: ${{ steps.scan.outputs.sarif }}
+
+runs:
+  using: composite
+  steps:
+    # Remote, not `./`: a local path would resolve in the caller's checkout.
+    - name: Install Trivy
+      uses: foulsystem/.github/.github/actions/setup-trivy@main
+
+    - id: scan
+      name: Scan
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        OCI_LAYOUT: ${{ inputs.oci-layout }}
+        PLATFORM: ${{ inputs.platform }}
+        BASELINE: ${{ inputs.baseline }}
+        FAIL: ${{ inputs.fail }}
+      run: |-
+        set -euo pipefail
+        case "$FAIL" in
+          true | false) ;;
+          *) echo "::error::fail: \`true\` or \`false\`, not \`$FAIL\`"; exit 1 ;;
+        esac
+        if [[ -n "$IMAGE" && -n "$OCI_LAYOUT" || -z "$IMAGE$OCI_LAYOUT" ]]; then
+          echo "::error::either image or oci-layout"
+          exit 1
+        fi
+        if [[ -n "$IMAGE$BASELINE" && -z "$PLATFORM" ]]; then
+          echo "::error::platform: required with image or baseline"
+          exit 1
+        fi
+        out="$RUNNER_TEMP/scan-image"
+        mkdir -p "$out"
+        # vuln only: Trivy's default also looks for secrets, which are
+        # betterleaks' job, at the source. Trivy rejects a missing
+        # --ignorefile.
+        trivy_args=(--scanners vuln)
+        if [[ -f .trivyignore.yaml ]]; then trivy_args+=(--ignorefile .trivyignore.yaml); fi
+
+        # scan <dir> <source arguments>: Trivy's JSON report in <dir>. One &&
+        # list, so that its status is the scan's in `if scan`, where errexit
+        # doesn't apply.
+        scan() {
+          local dir="$1"
+          shift
+          mkdir -p "$dir" &&
+            trivy image "${trivy_args[@]}" --format json --output "$dir/trivy.json" "$@"
+        }
+
+        # findings <dir>: the report as an array of {id, package, version, fix,
+        # severity, fixed}, severity in lower case.
+        findings() {
+          jq -c '[.Results[]?.Vulnerabilities[]? | {id: .VulnerabilityID, package: .PkgName,
+            version: .InstalledVersion, fix: (.FixedVersion // ""),
+            severity: (.Severity | ascii_downcase), fixed: (.Status == "fixed")}]' "$1/trivy.json"
+        }
+
+        if [[ -n "$IMAGE" ]]; then
+          target=(--image-src remote --platform "$PLATFORM" "$IMAGE")
+        else
+          target=(--input "$OCI_LAYOUT")
+        fi
+        scan "$out" "${target[@]}"
+        trivy convert --format table "$out/trivy.json"
+        trivy convert --format sarif --output "$out/trivy.sarif" "$out/trivy.json"
+
+        # SARIF: Trivy maps High and Critical to the `error` level.
+        jq '.runs[].results |= map(select(.level == "error"))' "$out/trivy.sarif" > "$out/trivy.sarif.tmp"
+        mv "$out/trivy.sarif.tmp" "$out/trivy.sarif"
+        echo "sarif=$out/trivy.sarif" >> "$GITHUB_OUTPUT"
+
+        # The baseline's findings. One that can't be scanned gates nothing.
+        echo '[]' > "$out/baseline.json"
+        if [[ -n "$BASELINE" ]]; then
+          echo "::group::Baseline: $BASELINE"
+          if scan "$out/baseline" --image-src remote --platform "$PLATFORM" "$BASELINE"; then
+            findings "$out/baseline" > "$out/baseline.json"
+          else
+            echo "::warning::baseline $BASELINE not scanned, nothing fails"
+            BASELINE="" FAIL=false
+          fi
+          echo "::endgroup::"
+        fi
+        findings "$out" > "$out/findings.json"
+
+        # The gate: Critical with a fix, not in the baseline (by
+        # vulnerability and package).
+        jq --slurpfile baseline "$out/baseline.json" '
+          ($baseline[0] | map({id, package})) as $old
+          | map(select(.severity == "critical" and .fixed and ({id, package} | IN($old[]) | not)))
+          | unique | sort_by(.id, .package)
+        ' "$out/findings.json" > "$out/gate.json"
+
+        # Other: severity Unknown.
+        heading="Critical, with a fix${BASELINE:+, not in \`$BASELINE\`}"
+        jq -r --arg image "${IMAGE:-$OCI_LAYOUT}${PLATFORM:+ $PLATFORM}" --arg heading "$heading" --slurpfile gate "$out/gate.json" '
+          def count($s): map(select(.severity == $s)) | length;
+          "### Vulnerabilities of `\($image)`", "",
+          "| Critical | High | Medium | Low | Other |", "| --: | --: | --: | --: | --: |",
+          "| \(count("critical")) | \(count("high")) | \(count("medium")) | \(count("low")) | \(length - count("critical") - count("high") - count("medium") - count("low")) |",
+          "", "\($heading):", "",
+          if ($gate[0] | length) == 0 then "None."
+          else
+            "| Vulnerability | Package | Version | Fixed in |", "| --- | --- | --- | --- |",
+            ($gate[0][] | "| \(.id) | \(.package) | \(.version) | \(.fix) |")
+          end
+        ' "$out/findings.json" >> "$GITHUB_STEP_SUMMARY"
+
+        fixable="$(jq 'length' "$out/gate.json")"
+        if [[ "$FAIL" == true && "$fixable" != 0 ]]; then
+          echo "::error::$heading: $fixable, see the job summary"
+          exit 1
+        fi
