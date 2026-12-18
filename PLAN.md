@@ -93,6 +93,7 @@ Only if a step sequence is reused by several workflows; otherwise skip (less
 code > more code):
 
 - [ ] `setup-betterleaks/` — install pinned, checksum-verified betterleaks binary.
+- [ ] `betterleaks-sarif/` — betterleaks 2 JSON report → SARIF 2.1.0 (jq): betterleaks 2 dropped its SARIF reporter. Chosen over `dortort/betterleaks-action` (SARIF converter built in): that action downloads betterleaks without checksum verification, adds a third-party Node action, and has no `github` scan mode.
 - [ ] `scan-image/` — trivy single-image scan with SARIF output, ignore file `.trivyignore.yaml`, optional `fail:` input and `baseline:` image for PR comparison.
 
 Note: actions referenced by the reusable workflows at `@main` only take
