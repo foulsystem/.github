@@ -1,17 +1,18 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-action.json
 
 # Installs the Trivy release pinned below to /usr/local/bin, after checking it
-# against the release's checksums. Linux x64 and arm64 runners.
+# against its immutable release's digest (../download-release-asset.sh).
+# Linux x64 and arm64 runners.
 #
 # Turns off Trivy's version check and telemetry for the rest of the job: both
 # call check.trivy.dev, an endpoint the callers' blocked egress doesn't allow.
 #
-# A binary install rather than aquasecurity/trivy-action: one pin, one checksum
+# A binary install rather than aquasecurity/trivy-action: one pin, one digest
 # check, and no third-party action (with its own nested actions) between the
 # workflow and the scanner.
 
 name: Setup Trivy
-description: Install a checksum-verified Trivy release.
+description: Install a digest-verified Trivy release.
 
 runs:
   using: composite
@@ -21,6 +22,7 @@ runs:
       env:
         # renovate: datasource=github-releases depName=aquasecurity/trivy
         TRIVY_VERSION: "0.77.0"
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         case "$RUNNER_ARCH" in
@@ -30,11 +32,8 @@ runs:
         esac
         # A private directory: the caller's steps share $RUNNER_TEMP.
         cd "$(mktemp -d -p "$RUNNER_TEMP")"
-        base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
         tarball="trivy_${TRIVY_VERSION}_Linux-${arch}.tar.gz"
-        checksums="trivy_${TRIVY_VERSION}_checksums.txt"
-        curl -sSfL --proto '=https' --proto-redir '=https' -O "${base}/${tarball}" -O "${base}/${checksums}"
-        sha256sum -c --ignore-missing "$checksums"
+        "$GITHUB_ACTION_PATH/../download-release-asset.sh" aquasecurity/trivy "v${TRIVY_VERSION}" "$tarball"
         tar -xzf "$tarball" trivy
         sudo install -m 0755 trivy /usr/local/bin/trivy
         # Both: either alone still calls check.trivy.dev.

@@ -405,8 +405,13 @@ The workflows call the actions at `@main`, so a pull request changing an
 action only takes effect once merged; CI here tests the version on `main`.
 Merge a new action in its own pull request before the workflow that uses it.
 
+The setup actions check each download against the SHA-256 digest GitHub
+computed for its asset, read from the API, and require an immutable release.
+A job using them with blocked egress allows `api.github.com`, `github.com`
+and `release-assets.githubusercontent.com`.
+
 [`setup-betterleaks`](.github/actions/setup-betterleaks/action.yml): installs
-the pinned betterleaks release, checksum-verified. Both betterleaks workflows
+the pinned betterleaks release, digest-verified. Both betterleaks workflows
 use it.
 
 ```yaml
@@ -426,7 +431,7 @@ betterleaks 2 no longer writes. Each alert gives the line to add to
 ```
 
 [`setup-trivy`](.github/actions/setup-trivy/action.yml): installs the pinned
-Trivy release, checksum-verified. `trivy-fs.yml` and `scan-image` use it.
+Trivy release, digest-verified. `trivy-fs.yml` and `scan-image` use it.
 
 ```yaml
 - uses: foulsystem/.github/.github/actions/setup-trivy@main
@@ -435,7 +440,7 @@ Trivy release, checksum-verified. `trivy-fs.yml` and `scan-image` use it.
 [`setup-syft`](.github/actions/setup-syft/action.yml) and
 [`setup-cosign`](.github/actions/setup-cosign/action.yml): install the pinned
 Syft (SBOMs, update check off) and cosign (signatures) releases,
-checksum-verified.
+digest-verified.
 
 ```yaml
 - uses: foulsystem/.github/.github/actions/setup-syft@main

@@ -135,8 +135,9 @@ jobs:
       upload-coverage: false
 
   # scan-image installs Trivy with setup-trivy at `@main`, hence the separate
-  # setup-trivy step. Egress: the setup downloads, Trivy's databases (see
-  # trivy-fs.yml) and Docker Hub for the scanned image.
+  # setup-trivy step. Egress: the setup downloads and their digests (GitHub
+  # API), Trivy's databases (see trivy-fs.yml) and Docker Hub for the scanned
+  # image.
   actions:
     name: Composite actions
     runs-on: ubuntu-latest
@@ -149,6 +150,7 @@ jobs:
         with:
           egress-policy: block
           allowed-endpoints: >
+            api.github.com:443
             auth.docker.io:443
             ghcr.io:443
             github.com:443
