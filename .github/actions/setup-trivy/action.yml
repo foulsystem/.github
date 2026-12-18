@@ -3,6 +3,9 @@
 # Installs the Trivy release pinned below to /usr/local/bin, after checking it
 # against the release's checksums. Linux x64 and arm64 runners.
 #
+# Turns off Trivy's version check and telemetry for the rest of the job: both
+# call check.trivy.dev, an endpoint the callers' blocked egress doesn't allow.
+#
 # A binary install rather than aquasecurity/trivy-action: one pin, one checksum
 # check, and no third-party action (with its own nested actions) between the
 # workflow and the scanner.
@@ -34,4 +37,8 @@ runs:
         sha256sum -c --ignore-missing "$checksums"
         tar -xzf "$tarball" trivy
         sudo install -m 0755 trivy /usr/local/bin/trivy
+        # Both: either alone still calls check.trivy.dev.
+        export TRIVY_SKIP_VERSION_CHECK=true TRIVY_DISABLE_TELEMETRY=true
+        echo "TRIVY_SKIP_VERSION_CHECK=true" >> "$GITHUB_ENV"
+        echo "TRIVY_DISABLE_TELEMETRY=true" >> "$GITHUB_ENV"
         trivy version
