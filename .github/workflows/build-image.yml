@@ -51,7 +51,7 @@ on:
         type: string
         required: true
       tags:
-        description: The image's tags, whitespace-separated, e.g. `latest 1.2.0`. Required to push.
+        description: The image's tags, whitespace-separated, e.g. `latest` or `v1.2.0`. Required to push.
         type: string
         default: ""
       context:
