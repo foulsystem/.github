@@ -260,8 +260,7 @@ jobs:
   # The ruleset's only required check: a new job needs no ruleset change, and
   # a matrix job's names can't be listed there. `always()`, not
   # `!cancelled()`: a skipped required check counts as passed, so a cancelled
-  # run must post a failure. No harden-runner: the job makes no request, and
-  # `block` without endpoints configures nothing.
+  # run must post a failure. No harden-runner: the job makes no request.
   required:
     name: Required
     if: ${{ always() }}
