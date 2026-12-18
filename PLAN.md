@@ -37,6 +37,7 @@ publish) and `trivy-image-scan`'s scan job (no image here).
 | Image/vuln scanning | **trivy: scheduled image scan + `trivy fs`/`trivy config` on PRs** | SARIF → code scanning; scheduled image scan (new CVEs appear without a commit), fs/config scan catches lockfile CVEs and IaC misconfig at PR time. |
 | Dependencies | **Renovate hosted GitHub App + shared preset + config validator** | App runs org-wide, no per-repo cron workflow; one preset for the org; validator workflow catches broken configs in PRs. |
 | Runner hardening | **step-security/harden-runner as step 1 of every job** | `egress-policy: block` + `allowed-endpoints` where the endpoint set is known (lint, commit-check); `audit` first where it isn't (trivy DB, renovate), tighten after observing. |
+| Images | **`build-image.yml`: build in the reusable workflow, push to ghcr.io, `actions/attest` provenance + Syft SPDX SBOM per platform, cosign keyless signature, all pushed next to the image** | Built inside the reusable workflow, the provenance's signer is our workflow, not the caller's: SLSA Build L3. Standalone Syft rather than BuildKit's SBOM: one SBOM tool for images and binaries, attested like the provenance. cosign for admission controllers that verify signatures rather than GitHub attestations. Grype rejected: overlaps Trivy. |
 | Pinning | **All third-party actions and tool versions pinned to SHA/digest** with `# renovate:` / version comments | Supply-chain safety; Renovate preset keeps them updated but must NOT pin our own `foulsystem/.github/...@main` references. |
 
 ## Phase 1 — Repository skeleton
@@ -82,6 +83,10 @@ All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
 - [ ] `scorecard.yml`
   - Scheduled [OpenSSF Scorecard](https://github.com/ossf/scorecard-action) run, SARIF upload. Pairs with Allstar (same project family: Allstar enforces, Scorecard measures).
   - Permissions: `contents: read`, `security-events: write`, `id-token: write` (publish). Harden-runner: `audit`, then `block`.
+- [ ] `build-image.yml`
+  - Build (Buildx, QEMU for foreign platforms, no cache: a PR-writable cache would poison releases) and push to `ghcr.io/OWNER/IMAGE`; then, in jobs that run no caller code, SLSA provenance attestation, cosign keyless signature, and per-platform Syft SPDX SBOM attestations, pushed to the registry.
+  - Inputs: `image`, `tags`, `context`, `file`, `platforms`, `push` (`false` on PRs: build only).
+  - Permissions: `contents: read`, `packages: write`, `attestations: write`, `id-token: write`. Harden-runner: `audit` for the build (caller's Dockerfile), `block` for the others.
 - [ ] `renovate-config.yml`
   - `renovate-config-validator --strict` in the pinned renovate container (by digest).
   - Input: `config-files` (empty = auto-discover).
