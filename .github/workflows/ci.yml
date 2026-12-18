@@ -2,7 +2,8 @@
 
 # Checks of this repository. The shared workflows are called through local
 # paths, so a pull request runs its own version of them. They call the actions
-# (setup-betterleaks, setup-trivy, scan-image) at `@main`: the `actions` job
+# (setup-betterleaks, setup-trivy, setup-syft, setup-cosign, scan-image) at
+# `@main`: the `actions` job
 # runs the pull request's version of each one, so a broken action can't reach
 # `main`, where every caller would pick it up.
 
@@ -75,6 +76,21 @@ jobs:
     uses: ./.github/workflows/renovate-config.yml
     with:
       config-files: renovate.json5 renovate.default.json5
+
+  # Builds only, for two platforms. The attest and sign jobs are skipped, but
+  # their permissions must still be granted.
+  build-image:
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+      packages: write
+    uses: ./.github/workflows/build-image.yml
+    with:
+      image: build-image-test
+      context: .github/testdata/build-image
+      platforms: linux/amd64,linux/arm64
+      push: false
 
   # scan-image installs Trivy with setup-trivy at `@main`, hence the separate
   # setup-trivy step. Egress: the setup downloads, Trivy's databases (see
