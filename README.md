@@ -283,6 +283,7 @@ jobs:
       contents: read
     uses: foulsystem/.github/.github/workflows/rust-ci.yml@main
     with:
+      # One line, `crate@version`: the shared Renovate preset updates them.
       tools: cargo-nextest@0.9.154,cargo-deny@0.22.3
       coverage-tools: cargo-llvm-cov@0.9.4,cargo-nextest@0.9.154
       submodules: true
