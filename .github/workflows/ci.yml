@@ -126,6 +126,40 @@ jobs:
       - name: Check the SARIF
         run: diff -u <(jq -S . .github/actions/betterleaks-sarif/testdata/report.sarif) <(jq -S . "$RUNNER_TEMP/report.sarif")
 
+      # The installed betterleaks' report, against the converter. The secret
+      # is generated: a literal would be a finding of this repository's own
+      # scan. Hex, not base64: betterleaks 2 decodes base64 and would report
+      # the decoded value as a second finding. Same flags as betterleaks.yml.
+      - name: Scan a repository with a secret
+        working-directory: ${{ runner.temp }}
+        run: |
+          git init -q leaky
+          cd leaky
+          printf 'SERVICE_TOKEN=%s\n' "$(printf fixture | sha256sum | head -c 40)" > app.env
+          git add app.env
+          git -c user.name=ci -c user.email=ci@example.com commit -q -m leak
+          rc=0
+          betterleaks git --redact --confidence=medium --output ../leaky.json --exit-code 2 . || rc=$?
+          if (( rc != 2 )); then echo "::error::expected exit code 2 (findings), got $rc"; exit 1; fi
+
+      - name: Convert the scan's report to SARIF
+        uses: ./.github/actions/betterleaks-sarif
+        with:
+          report: ${{ runner.temp }}/leaky.json
+          sarif: ${{ runner.temp }}/leaky.sarif
+
+      - name: Check the scan's SARIF
+        working-directory: ${{ runner.temp }}
+        run: |
+          jq . leaky.sarif
+          jq -e '
+            .runs[0].results
+            | length == 1
+              and .[0].ruleId == "generic-api-key"
+              and .[0].locations[0].physicalLocation.artifactLocation.uri == "app.env"
+              and .[0].locations[0].physicalLocation.region.startLine == 1
+          ' leaky.sarif
+
       # Report only: a vulnerability published upstream must not fail this
       # repository's pull requests.
       - name: Scan an image

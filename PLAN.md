@@ -61,11 +61,11 @@ All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
   - actionlint (pinned docker image by digest) + zizmor (pinned), reading caller's `.github/actionlint.yaml` / `.github/zizmor.yml`.
   - Permissions: `contents: read`. Harden-runner: `block`.
 - [ ] `betterleaks.yml`
-  - Full-history secret scan on PRs (`fetch-depth: 0`), SARIF upload to code scanning. Scan PR head commit (not the synthetic merge commit). Caller config: `.betterleaks.toml`, `.betterleaksignore`. Fork PRs: scan still fails the job, upload skipped (read-only token).
+  - Full-history secret scan on PRs (`fetch-depth: 0`), JSON report → SARIF (`betterleaks-sarif`) → code scanning. betterleaks 2: config and ignore file passed explicitly (no auto-discovery), ignore entries are SHA-256 fingerprints, no scan timeout (the job's `timeout-minutes` bounds it). Scan PR head commit (not the synthetic merge commit). Caller config: `.betterleaks.toml`, `.betterleaksignore`. Fork PRs: scan still fails the job, upload skipped (read-only token).
   - Input: `confidence` (default `medium`).
   - Permissions: `contents: read`, `security-events: write`. Harden-runner: `block`.
 - [ ] `betterleaks-github.yml`
-  - Scheduled scan of the caller's PRs, issues and issue comments for secrets; SARIF upload.
+  - Scheduled scan of the caller's PRs, issues and their comments for secrets (`--exclude=repos`: the history is `betterleaks.yml`'s); SARIF upload.
   - Input: `confidence` (default `medium`).
   - Permissions: `contents: read`, `issues: read`, `pull-requests: read`, `security-events: write`. Harden-runner: `block`.
 - [ ] `trivy-image-scan.yml`

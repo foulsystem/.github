@@ -16,11 +16,6 @@
             "matchDepNames": ["ghcr.io/renovatebot/renovate"],
             "schedule": ["before 5am on Monday"],
             "automergeSchedule": ["before 5am on Monday"]
-        },
-        {
-            "description": "betterleaks 2 dropped the SARIF report that the secret scanning workflows upload to code scanning: stay on 1.x.",
-            "matchDepNames": ["betterleaks/betterleaks"],
-            "allowedVersions": "<2"
         }
     ]
 }
