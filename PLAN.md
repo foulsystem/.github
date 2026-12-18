@@ -94,6 +94,7 @@ code > more code):
 
 - [ ] `setup-betterleaks/` — install pinned, checksum-verified betterleaks binary.
 - [ ] `betterleaks-sarif/` — betterleaks 2 JSON report → SARIF 2.1.0 (jq): betterleaks 2 dropped its SARIF reporter. Chosen over `dortort/betterleaks-action` (SARIF converter built in): that action downloads betterleaks without checksum verification, adds a third-party Node action, and has no `github` scan mode.
+- [ ] `setup-syft/`, `setup-cosign/` — install pinned, checksum-verified Syft and cosign binaries (`build-image.yml`). Rather than `anchore/sbom-action` (downloads Syft unverified) and `sigstore/cosign-installer`: same pattern as the other setup actions.
 - [ ] `scan-image/` — trivy single-image scan with SARIF output, ignore file `.trivyignore.yaml`, optional `fail:` input and `baseline:` image for PR comparison.
 
 Note: actions referenced by the reusable workflows at `@main` only take

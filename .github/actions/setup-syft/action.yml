@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-action.json
+
+# Installs the Syft release pinned below to /usr/local/bin, after checking it
+# against the release's checksums. Linux x64 and arm64 runners.
+#
+# Turns off Syft's update check for the rest of the job: it calls
+# toolbox.anchore.io, an endpoint the callers' blocked egress doesn't allow.
+#
+# A binary install rather than anchore/sbom-action: that action downloads Syft
+# without checking it, and adds a third-party Node action.
+
+name: Setup Syft
+description: Install a checksum-verified Syft release.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Syft
+      shell: bash
+      env:
+        # renovate: datasource=github-releases depName=anchore/syft
+        SYFT_VERSION: "1.57.2"
+      run: |
+        set -euo pipefail
+        case "$RUNNER_ARCH" in
+          X64) arch=amd64 ;;
+          ARM64) arch=arm64 ;;
+          *) echo "::error::unsupported runner architecture: $RUNNER_ARCH"; exit 1 ;;
+        esac
+        # A private directory: the caller's steps share $RUNNER_TEMP.
+        cd "$(mktemp -d -p "$RUNNER_TEMP")"
+        base="https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}"
+        tarball="syft_${SYFT_VERSION}_linux_${arch}.tar.gz"
+        checksums="syft_${SYFT_VERSION}_checksums.txt"
+        curl -sSfL --proto '=https' --proto-redir '=https' -O "${base}/${tarball}" -O "${base}/${checksums}"
+        sha256sum -c --ignore-missing "$checksums"
+        tar -xzf "$tarball" syft
+        sudo install -m 0755 syft /usr/local/bin/syft
+        export SYFT_CHECK_FOR_APP_UPDATE=false
+        echo "SYFT_CHECK_FOR_APP_UPDATE=false" >> "$GITHUB_ENV"
+        syft version

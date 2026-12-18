@@ -275,6 +275,16 @@ Trivy release, checksum-verified. `trivy-fs.yml` and `scan-image` use it.
 - uses: foulsystem/.github/.github/actions/setup-trivy@main
 ```
 
+[`setup-syft`](.github/actions/setup-syft/action.yml) and
+[`setup-cosign`](.github/actions/setup-cosign/action.yml): install the pinned
+Syft (SBOMs, update check off) and cosign (signatures) releases,
+checksum-verified.
+
+```yaml
+- uses: foulsystem/.github/.github/actions/setup-syft@main
+- uses: foulsystem/.github/.github/actions/setup-cosign@main
+```
+
 [`scan-image`](.github/actions/scan-image/action.yml): scans one image with
 Trivy. Logs every finding, sums them up in the job summary, and with
 `fail: true` fails on a Critical vulnerability with a fix. Its `sarif` output

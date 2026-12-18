@@ -112,10 +112,25 @@ jobs:
       - name: Install Trivy
         uses: ./.github/actions/setup-trivy
 
+      - name: Install Syft
+        uses: ./.github/actions/setup-syft
+
+      - name: Install cosign
+        uses: ./.github/actions/setup-cosign
+
       - name: Check the installed binaries
         run: |
           betterleaks version
           trivy --version
+          syft version
+          cosign version
+
+      # The scan's endpoints: Docker Hub, already allowed for scan-image.
+      - name: Make an SBOM
+        run: |
+          syft scan --quiet --output spdx-json="$RUNNER_TEMP/sbom.spdx.json" \
+            registry:docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+          jq -e '.spdxVersion == "SPDX-2.3" and any(.packages[]; .name == "musl")' "$RUNNER_TEMP/sbom.spdx.json"
 
       - name: Convert a betterleaks report to SARIF
         uses: ./.github/actions/betterleaks-sarif
