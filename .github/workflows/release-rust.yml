@@ -252,7 +252,12 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           set -euo pipefail
-          name="${GITHUB_REPOSITORY#*/}-$VERSION-$TARGET"
+          # Without the leading dots of a repository like `.github`: hidden
+          # files are skipped by upload-artifact and by the release's `*` glob.
+          shopt -s extglob
+          repo="${GITHUB_REPOSITORY#*/}"
+          repo="${repo##+(.)}"
+          name="$repo-$VERSION-$TARGET"
           stage="$RUNNER_TEMP/stage/$name"
           mkdir -p "$stage" "$RUNNER_TEMP/dist"
           read -ra binaries -d '' <<< "$BINARIES" || true
