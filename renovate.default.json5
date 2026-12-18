@@ -15,6 +15,17 @@
                 "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s*\\n\\s*[A-Za-z0-9_-]+: \"?(?<currentValue>[^\"\\s]+)\"?"
             ],
             "extractVersionTemplate": "{{#if extractVersion}}{{{extractVersion}}}{{else}}^v?(?<version>.*)${{/if}}"
+        },
+        {
+            "customType": "regex",
+            "description": "Cargo tools in the one-line, comma-separated lists of rust-ci.yml (`tools`, `coverage-tools`) and taiki-e/install-action (`tool`), e.g. `tools: cargo-nextest@0.9.154,cargo-deny@0.22.3`.",
+            "managerFilePatterns": ["/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/"],
+            "matchStringsStrategy": "recursive",
+            "matchStrings": [
+                "\\n\\s*(?:coverage-tools|tools|tool): [^\\n]+",
+                "(?<depName>[a-z0-9_-]+)@(?<currentValue>\\d[^,\\s\"']*)"
+            ],
+            "datasourceTemplate": "crate"
         }
     ],
     "packageRules": [
