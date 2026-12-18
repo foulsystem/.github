@@ -1,0 +1,12 @@
+# Branch protection of the default branch. Issue only: Allstar reports and
+# changes nothing.
+optConfig:
+  optOutStrategy: true
+action: issue
+enforceDefault: true
+# The organization has a single owner, who can't approve their own pull
+# requests: a required approval would block every merge. Raise this with a
+# second member.
+requireApproval: false
+blockForce: true
+dismissStale: true

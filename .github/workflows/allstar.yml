@@ -1,0 +1,141 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# Runs Allstar once a day against every repository of the organization: branch
+# protection, binary artifacts, dangerous workflows, outside collaborators and
+# SECURITY.md. The policies are in `allstar/`: with no `.allstar` repository,
+# Allstar reads them from this one. Adapted from
+# https://github.com/ossf/allstar/blob/main/.github/workflows/allstar.yml
+#
+# Allstar authenticates as the organization's own GitHub App, from the `prod`
+# environment: the `APP_ID` variable and the `PRIVATE_KEY` secret. Nothing
+# else in this repository reads them.
+#
+# Only `analyze` has harden-runner: `scan` runs in a `container:`, where
+# harden-runner can't instrument the steps.
+
+name: Allstar
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+# Deny all permissions by default; grant per-job below.
+permissions: {}
+
+# Prevent overlapping runs from racing on issues or artifacts.
+concurrency:
+  group: allstar-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ARTIFACT_DIR: /tmp/artifacts
+
+jobs:
+  scan:
+    name: Allstar policy scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      # By digest: tags are mutable. Update it for new Allstar releases.
+      image: ghcr.io/ossf/allstar:v4.7-gha@sha256:87231b16d18a1e666bd18b8f0e80bcd7fdcb5ee5e530fd58ab7593134027375f
+      # Root: GitHub Actions needs it to run in the Chainguard image, whose
+      # default user is not.
+      options: --user root
+    environment: prod
+    permissions: {}
+    steps:
+      - name: Create Artifact Directory
+        run: mkdir "$ARTIFACT_DIR"
+
+      - name: Run Allstar Policy Check
+        env:
+          # Ping open issues every week (168 hours).
+          NOTICE_PING_DURATION_HOURS: 168
+          # Skip opted-out repos entirely instead of closing their issues.
+          # See https://github.com/ossf/allstar/blob/main/operator.md#reference-deployment
+          DO_NOTHING_ON_OPT_OUT: true
+          ALLSTAR_LOG_LEVEL: info
+          KEY_SECRET: direct
+          APP_ID: ${{ vars.APP_ID }}
+          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
+        run: |
+          /ko-app/allstar -once 2> "$ARTIFACT_DIR/allstar.log" | tee "$ARTIFACT_DIR/allstar.out"
+          test -s "$ARTIFACT_DIR/allstar.log" && echo "==== Errors ====" && cat "$ARTIFACT_DIR/allstar.log"
+
+      - name: Archive Allstar Results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: allstar-scan
+          path: ${{ env.ARTIFACT_DIR }}
+
+  analyze:
+    name: Analyze results
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: scan
+    permissions: {}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Download scan artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: allstar-scan
+
+      - name: Make artifacts directory
+        run: mkdir "$ARTIFACT_DIR"
+
+      - name: Summarize Results by Check
+        run: |
+          grep '^{' "$GITHUB_WORKSPACE/allstar.log" |
+            jq --slurp '[.[] | select(.enabled == true and .message == "Policy run result.") ] |
+              group_by(.area) | map({
+                area: .[0].area,
+                summary: {
+                  pass_count: map(select(.result == true)) | length,
+                  fail_count: map(select(.result == false)) | length,
+                  passed: map(select(.result == true)| .repo),
+                  failed: map(select(.result == false)| .repo)
+                }
+              })' |
+            tee "$ARTIFACT_DIR/scan_results_by_check.json"
+
+      - name: Output Scan Results by Check to Step Summary
+        run: |
+          echo '## Scan Results by Check' >> "$GITHUB_STEP_SUMMARY"
+          SCAN_RESULTS=$(cat "$ARTIFACT_DIR/scan_results_by_check.json")
+          echo "$SCAN_RESULTS" | jq -r '.[] | "\n<details>\n<summary>\(.area) - Pass: \(.summary.pass_count), Fail: \(.summary.fail_count)</summary>\n\n| Pass Count | Fail Count | Passed | Failed |\n| --- | --- | --- | --- |\n| \(.summary.pass_count) | \(.summary.fail_count) | \(.summary.passed | join(", ")) | \(.summary.failed | join(", ")) |\n\n</details>\n"' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize Results by Repository
+        run: |
+          grep '^{' "$GITHUB_WORKSPACE/allstar.log" |
+            jq --slurp '[.[] | select(.enabled == true and .message == "Policy run result.") ] |
+              group_by(.repo) | map({
+                repository: .[0].repo,
+                summary: {
+                  pass_count: map(select(.result == true)) | length,
+                  fail_count: map(select(.result == false)) | length,
+                  passed: map(select(.result == true)| .area),
+                  failed: map(select(.result == false)| .area)
+                }
+              })' |
+            tee "$ARTIFACT_DIR/scan_results_by_repo.json"
+
+      - name: Output Scan Results by Repository to Step summary
+        run: |
+          echo '## Scan Results by Repository' >> "$GITHUB_STEP_SUMMARY"
+          SCAN_RESULTS_REPO=$(cat "$ARTIFACT_DIR/scan_results_by_repo.json")
+          echo "$SCAN_RESULTS_REPO" | jq -r '.[] | "\n<details>\n<summary>\(.repository) - Pass: \(.summary.pass_count), Fail: \(.summary.fail_count)</summary>\n\n| Pass Count | Fail Count | Passed | Failed |\n| --- | --- | --- | --- |\n| \(.summary.pass_count) | \(.summary.fail_count) | \(.summary.passed | join(", ")) | \(.summary.failed | join(", ")) |\n\n</details>\n"' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Archive Allstar Results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: allstar-results
+          path: ${{ env.ARTIFACT_DIR }}

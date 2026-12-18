@@ -1,0 +1,10 @@
+# Allstar organization configuration: https://github.com/ossf/allstar/blob/main/quick-start.md
+# Opt-out strategy: every repository is checked, except those that opt out.
+# Policy files in this directory repeat `optOutStrategy`: each policy has its
+# own opt-in or opt-out setting.
+optConfig:
+  optOutStrategy: true
+  optOutArchivedRepos: true
+  optOutForkedRepos: true
+issueFooter: |
+  This issue is managed by [Allstar](https://github.com/ossf/allstar). The policies are in [`allstar/`](https://github.com/foulsystem/.github/tree/main/allstar) of `foulsystem/.github`.

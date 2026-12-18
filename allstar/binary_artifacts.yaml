@@ -1,0 +1,4 @@
+# Binary artifacts committed to the repository. Issue only.
+optConfig:
+  optOutStrategy: true
+action: issue
