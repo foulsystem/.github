@@ -34,8 +34,9 @@
 # scripts and recipes fetch, which this workflow can't list, so their egress
 # is audited, unless the caller lists those endpoints in `allowed-endpoints`.
 # It is then blocked to them and the jobs' own: GitHub (checkout, setup-just,
-# install-action), the Actions cache, crates.io and static.rust-lang.org. The
-# others' is always blocked: the coverage artifact and GitHub's API.
+# install-action), the Actions cache, crates.io and static.rust-lang.org, and
+# the musl job's Docker Hub mirrors. The others' is always blocked: the
+# coverage artifact and GitHub's API.
 
 name: Rust CI
 
@@ -83,7 +84,7 @@ on:
         type: string
         default: "false"
       allowed-endpoints:
-        description: The endpoints the recipes need besides GitHub, crates.io and static.rust-lang.org, space-separated, e.g. `registry-1.docker.io:443 *.example.com:443` (the musl recipe's image). Set, it blocks the recipes' jobs' egress to all others. Empty audits it.
+        description: The endpoints the recipes need besides GitHub, crates.io and static.rust-lang.org, space-separated, e.g. `registry-1.docker.io:443 *.example.com:443`. The musl job pulls Docker Hub images from its mirrors first, which it allows; Docker Hub's endpoints (`auth.docker.io:443 production.cloudfront.docker.com:443 registry-1.docker.io:443`) allow the fallback. Set, it blocks the recipes' jobs' egress to all others. Empty audits it.
         type: string
         default: ""
 
@@ -354,18 +355,45 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.musl) }}
     steps:
+      # Plus Docker Hub's mirrors (see the mirror step), public.ecr.aws's
+      # blobs on CloudFront.
       - name: Harden runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: ${{ inputs.allowed-endpoints != '' && 'block' || 'audit' }}
           allowed-endpoints: >
             api.github.com:443
+            d2glxqk2uabbnd.cloudfront.net:443
             github.com:443
             index.crates.io:443
+            mirror.gcr.io:443
+            public.ecr.aws:443
             release-assets.githubusercontent.com:443
             static.crates.io:443
             static.rust-lang.org:443
             ${{ inputs.allowed-endpoints }}
+
+      # Docker Hub's pull limits: pull docker.io images from public mirrors
+      # first, in order, then from Docker Hub. containerd tries the next host
+      # when one fails or doesn't have the image.
+      # - mirror.gcr.io: Google's cache of Docker Hub, any repository it has.
+      # - public.ecr.aws/docker: AWS' copy of the Docker official images
+      #   (library/*) only, under its own path (override_path).
+      # dockerd reads it at each pull: its containerd image store, Docker
+      # 29's default, honors hosts.toml.
+      # Docs: https://github.com/containerd/containerd/blob/main/docs/hosts.md
+      - name: Pull Docker Hub images from mirrors
+        run: |
+          sudo install -D -m 0644 /dev/stdin /etc/docker/certs.d/docker.io/hosts.toml <<'EOF'
+          server = "https://registry-1.docker.io"
+
+          [host."https://mirror.gcr.io"]
+            capabilities = ["pull", "resolve"]
+
+          [host."https://public.ecr.aws/v2/docker"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+          EOF
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

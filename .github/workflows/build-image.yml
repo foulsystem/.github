@@ -36,7 +36,9 @@
 # Egress: the build runs the caller's Dockerfile, whose endpoints this
 # workflow can't list, so its egress is audited, unless the caller lists them
 # in `allowed-endpoints`. It is then blocked to them and the build's own:
-# GitHub, Docker Hub (QEMU and BuildKit images) and ghcr.io. The other jobs'
+# GitHub, Docker Hub and its mirrors (QEMU and BuildKit images) and ghcr.io.
+# Docker Hub images come from its mirrors first, see the mirror step. The
+# other jobs'
 # is always blocked:
 # ghcr.io, the setup downloads, the job's OIDC token, Sigstore's public
 # instance (public repositories) and GitHub's (private ones).
@@ -75,7 +77,7 @@ on:
         type: string
         default: ""
       allowed-endpoints:
-        description: The endpoints the build needs, space-separated, e.g. `registry-1.docker.io:443 *.example.com:443`. Set, it blocks the build's egress to all others but GitHub, Docker Hub and ghcr.io. Empty audits it.
+        description: The endpoints the build needs, space-separated, e.g. `*.example.com:443`. Set, it blocks the build's egress to all others but GitHub, Docker Hub, its mirrors and ghcr.io. Empty audits it.
         type: string
         default: ""
     outputs:
@@ -103,19 +105,23 @@ jobs:
       digest: ${{ steps.manifests.outputs.digest }}
       manifests: ${{ steps.manifests.outputs.manifests }}
     steps:
-      # Docker Hub's blobs come from its S3 bucket or CloudFront, and dockerd
-      # fetches Sigstore's TUF root.
+      # Docker Hub's blobs come from its S3 bucket or CloudFront, those of
+      # public.ecr.aws from CloudFront, and dockerd fetches Sigstore's TUF
+      # root.
       - name: Harden runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: ${{ inputs.allowed-endpoints != '' && 'block' || 'audit' }}
           allowed-endpoints: >
             auth.docker.io:443
+            d2glxqk2uabbnd.cloudfront.net:443
             docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
             ghcr.io:443
             github.com:443
+            mirror.gcr.io:443
             pkg-containers.githubusercontent.com:443
             production.cloudfront.docker.com:443
+            public.ecr.aws:443
             registry-1.docker.io:443
             tuf-repo-cdn.sigstore.dev:443
             ${{ inputs.allowed-endpoints }}
@@ -162,11 +168,39 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
+      # Docker Hub's pull limits: pull docker.io images from public mirrors
+      # first, in order, then from Docker Hub. containerd tries the next host
+      # when one fails or doesn't have the image.
+      # - mirror.gcr.io: Google's cache of Docker Hub, any repository it has.
+      # - public.ecr.aws/docker: AWS' copy of the Docker official images
+      #   (library/*) only, under its own path (override_path).
+      # dockerd (QEMU and BuildKit images) reads it at each pull: its
+      # containerd image store, Docker 29's default, honors hosts.toml.
+      # Docs: https://github.com/containerd/containerd/blob/main/docs/hosts.md
+      - name: Pull Docker Hub images from mirrors
+        run: |
+          sudo install -D -m 0644 /dev/stdin /etc/docker/certs.d/docker.io/hosts.toml <<'EOF'
+          server = "https://registry-1.docker.io"
+
+          [host."https://mirror.gcr.io"]
+            capabilities = ["pull", "resolve"]
+
+          [host."https://public.ecr.aws/v2/docker"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+          EOF
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
+      # BuildKit, in its own container, pulls the Dockerfile's images itself:
+      # the same mirrors, in order, then Docker Hub.
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io", "public.ecr.aws/docker"]
 
       - name: Log in to ghcr.io
         if: inputs.push

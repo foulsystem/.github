@@ -43,6 +43,15 @@ which audit it unless the caller lists that code's endpoints in
 `allowed-endpoints`. Trivy's version check and telemetry are off (setup-trivy), so its
 list holds the registries only.
 
+Docker Hub's pull limits: the jobs that run Docker (`build-image.yml`'s build,
+`release-rust.yml`'s Linux builds, `rust-ci.yml`'s musl builds) pull docker.io
+images from `mirror.gcr.io`, then `public.ecr.aws/docker` (official images
+only), then Docker Hub, and allow the mirrors' endpoints. `build-image.yml`
+allows Docker Hub's too; for the others, list them (`auth.docker.io:443
+production.cloudfront.docker.com:443 registry-1.docker.io:443`) in
+`allowed-endpoints` to keep its fallback. `lint-workflows.yml` pulls actionlint
+from `mirror.gcr.io`.
+
 Repository-specific settings stay in the calling repository: `cchk.toml`,
 `.betterleaks.toml`, `.betterleaksignore`, `.trivyignore.yaml`, triggers and
 `paths` filters. On a pull request, the scans read `.betterleaks.toml` and
