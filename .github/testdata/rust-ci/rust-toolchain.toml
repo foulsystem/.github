@@ -1,0 +1,5 @@
+# The test crate's pinned stable: the `rust` image of the justfile has the same.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "llvm-tools", "rustfmt"]
+profile = "minimal"

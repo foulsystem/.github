@@ -5,3 +5,10 @@
 # `vars.*` as a typo.
 config-variables:
   - APP_ID
+
+# `code-quality`, for actions/upload-code-coverage, is newer than actionlint's
+# list of permission scopes.
+paths:
+  .github/workflows/{ci,rust-ci}.yml:
+    ignore:
+      - 'unknown permission scope "code-quality"'

@@ -110,6 +110,19 @@ jobs:
       contents: read
     uses: ./.github/workflows/security-insights.yml
 
+  # The workflow on a test crate. No coverage upload: the test crate's
+  # coverage isn't this repository's. Its permission must still be granted.
+  rust-ci:
+    permissions:
+      code-quality: write
+      contents: read
+    uses: ./.github/workflows/rust-ci.yml
+    with:
+      working-directory: .github/testdata/rust-ci
+      tools: cargo-nextest@0.9.154
+      coverage-tools: cargo-llvm-cov@0.9.4
+      upload-coverage: false
+
   # scan-image installs Trivy with setup-trivy at `@main`, hence the separate
   # setup-trivy step. Egress: the setup downloads, Trivy's databases (see
   # trivy-fs.yml) and Docker Hub for the scanned image.
