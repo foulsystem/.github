@@ -143,6 +143,7 @@ ci.yml's `actions` job runs the PR's version (local path).
 
 - [x] `ci.yml` (`pull_request` → main): calls the reusable workflows via **local paths** (`uses: ./.github/workflows/lint-workflows.yml`) so a PR tests its own version; `concurrency` cancel-in-progress; `permissions: {}` top-level.
 - [x] `scheduled.yml`: daily cron → betterleaks-github (and image scan if this repo ever publishes images).
+- [x] `scorecard-publish.yml`: this repository's Scorecard, published for the README badge. Standalone, as foulwaf's, not a caller of `scorecard.yml`: the Scorecard API verifies the calling workflow.
 - [x] Ruleset on `main` (trust-root hardening, in foulsystem/meta `rulesets.tf`): PRs only (no direct pushes), required check = `Required` (not strict), ci.yml's job that needs every other one; no force-push, no bypass. Caveat: with a single org owner, ≥1 required review would block every merge (one can't approve one's own PR) — `allstar/branch_protection.yaml` sets `requireApproval: false` for the same reason; require reviews once a second member joins.
 
 ## Phase 6 — Rollout to other repos

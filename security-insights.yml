@@ -88,7 +88,7 @@ repository:
         results: {}
       - name: OpenSSF Scorecard
         type: other
-        comment: Daily, results in code scanning, not published (scorecard.yml).
+        comment: Daily in code scanning (scorecard.yml); weekly and after each push to main, published (scorecard-publish.yml).
         rulesets: [default]
         integration: { adhoc: true, ci: false, release: false }
         results: {}

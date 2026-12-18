@@ -1,0 +1,80 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# OpenSSF Scorecard of this repository, published for the README badge and
+# uploaded to code scanning: after each push to main, every Monday for the
+# Maintained check, and when a branch protection rule changes. Standalone, as
+# foulwaf's, not a caller of the reusable `scorecard.yml`: the Scorecard API
+# verifies the calling workflow. It must have no top-level `env` or
+# `defaults`, no write permission outside the job, and only checkout,
+# upload-artifact, upload-sarif, scorecard-action and harden-runner steps
+# (scorecard-action's README, § Workflow Restrictions).
+
+name: Scorecard publish
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "15 6 * * 1"
+  # Only the default branch's protection is checked.
+  branch_protection_rule:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  analysis:
+    name: Scorecard
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    # `branch_protection_rule` runs on whichever branch the rule names.
+    if: github.event.repository.default_branch == github.ref_name
+    permissions:
+      # The checkout.
+      contents: read
+      # The SARIF upload to code scanning.
+      security-events: write
+      # The signature of the results published to api.scorecard.dev.
+      id-token: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.deps.dev:443
+            api.github.com:443
+            api.osv.dev:443
+            api.scorecard.dev:443
+            codeload.github.com:443
+            fulcio.sigstore.dev:443
+            github.com:443
+            oss-fuzz-build-logs.storage.googleapis.com:443
+            rekor.sigstore.dev:443
+            tuf-repo-cdn.sigstore.dev:443
+            www.bestpractices.dev:443
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Scorecard
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+          # A rejected publication fails the run instead of a warning nobody
+          # reads.
+          fail_on_publish_error: true
+
+      - name: Upload SARIF to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: results.sarif
+          category: scorecard
