@@ -81,11 +81,11 @@ jobs:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          # The artifact service: its storage account's number varies, hence
-          # the wildcard.
+          # The artifact service. Its storage accounts,
+          # productionresultssa*.blob.core.windows.net, need no entry: the
+          # agent always allows them.
           egress-policy: block
           allowed-endpoints: >
-            *.blob.core.windows.net:443
             results-receiver.actions.githubusercontent.com:443
 
       - name: Download scan artifacts
