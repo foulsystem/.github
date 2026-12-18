@@ -10,7 +10,8 @@
 # reopened, edited]` for `pr-title`: an edited title fires no other type.
 #
 # Egress is blocked: the action installs its pinned wheels from PyPI and
-# verifies their attestation with the GitHub CLI (Sigstore's TUF repositories).
+# verifies their attestation with the GitHub CLI (Sigstore's TUF repositories;
+# the bundle itself is served from GitHub's Azure blob storage).
 
 name: Commit Check
 
@@ -50,6 +51,7 @@ jobs:
             files.pythonhosted.org:443
             github.com:443
             pypi.org:443
+            tmaproduction.blob.core.windows.net:443
             tuf-repo-cdn.sigstore.dev:443
             tuf-repo.github.com:443
 
