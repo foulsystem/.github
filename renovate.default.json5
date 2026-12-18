@@ -18,12 +18,12 @@
         },
         {
             "customType": "regex",
-            "description": "Cargo tools in the one-line, comma-separated lists of rust-ci.yml (`tools`, `coverage-tools`) and taiki-e/install-action (`tool`), e.g. `tools: cargo-nextest@0.9.154,cargo-deny@0.22.3`.",
+            "description": "Cargo tools in the one-line, comma-separated lists rust-ci.yml passes to taiki-e/install-action (`tools`, `coverage-tools`), e.g. `tools: cargo-nextest@0.9.154,cargo-deny@0.22.3`. Only `cargo-*`, `just` and `wasm-pack`, crates of the same name: other names may not be crates (`protoc`) or not theirs (`typos` is typos-cli). The github-actions manager reads install-action's own `tool` input.",
             "managerFilePatterns": ["/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/"],
             "matchStringsStrategy": "recursive",
             "matchStrings": [
-                "\\n\\s*(?:coverage-tools|tools|tool): [^\\n]+",
-                "(?<depName>[a-z0-9_-]+)@(?<currentValue>\\d[^,\\s\"']*)"
+                "\\n\\s*(?:coverage-tools|tools): [^\\n]+",
+                "[\\s,\"'](?<depName>cargo-[a-z0-9_-]+|just|wasm-pack)@(?<currentValue>\\d[^,\\s\"']*)"
             ],
             "datasourceTemplate": "crate"
         }
