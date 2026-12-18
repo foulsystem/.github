@@ -44,7 +44,7 @@ publish) and `trivy-image-scan`'s scan job (no image here).
 - [ ] `profile/README.md` — org profile (move/adapt current root `README.md` content).
 - [ ] Root `README.md` — document the reusable workflows: table of workflow / trigger / required job permissions / inputs, plus caller snippets (spnngl-style).
 - [ ] `LICENSE`.
-- [ ] Community health defaults (org-wide fallback): `SECURITY.md` only, to start.
+- [ ] Community health defaults (org-wide fallback): `SECURITY.md` only, to start. Reporting via GitHub private vulnerability reporting, 90-day coordinated disclosure ([OpenSSF guide](https://github.com/ossf/oss-vulnerability-guide)). Private vulnerability reporting is a per-repo setting (enabled on every repo by hand); org-wide, it needs a code security configuration attached to all repos and set as default for new ones.
 - [ ] `.github/actionlint.yaml` and `.github/zizmor.yml` for this repo itself.
 - [ ] `CODEOWNERS` — every change here reviewed by an owner.
 
