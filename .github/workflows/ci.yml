@@ -1,11 +1,10 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
 
 # Checks of this repository. The shared workflows are called through local
-# paths, so a pull request runs its own version of them. They call the actions
-# (setup-betterleaks, setup-trivy, setup-syft, setup-cosign, scan-image) at
-# `@main`: the `actions` job
-# runs the pull request's version of each one, so a broken action can't reach
-# `main`, where every caller would pick it up.
+# paths, so a pull request runs its own version of them. They call the
+# composite actions at `@main`, so they run `main`'s version of them: the
+# `actions` job runs the pull request's version of each one (local path), so a
+# broken action can't reach `main`, where every caller would pick it up.
 
 name: CI
 

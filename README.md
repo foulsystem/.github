@@ -37,13 +37,14 @@ The shared Renovate preset keeps Renovate from pinning these references.
 
 A called workflow gets at most the permissions of the calling job, so grant
 them there. Every job hardens its runner with `step-security/harden-runner`,
-except `renovate-config.yml`, which runs in a `container:` where the agent
-can't instrument steps. Each hardened job blocks egress to all
-but the endpoints it lists, except those running the caller's code (the
-builds of `build-image.yml` and `release-rust.yml`, `rust-ci.yml`'s recipes),
-which audit it unless the caller lists that code's endpoints in
-`allowed-endpoints`. Trivy's version check and telemetry are off (setup-trivy), so its
-list holds the registries only.
+except `renovate-config.yml`'s, which runs in a `container:` where the agent
+can't instrument steps, and `release-rust.yml`'s macOS builds, where it
+doesn't run. Each hardened job blocks egress to all but the endpoints it
+lists, except those running the caller's code (`build-image.yml`'s build,
+`release-rust.yml`'s Linux builds, `rust-ci.yml`'s check, coverage, MSRV and
+musl jobs): they audit it, unless the caller lists that code's endpoints in
+`allowed-endpoints`, which blocks it to them. Trivy's version check and
+telemetry are off (setup-trivy), so its list holds the registries only.
 
 Docker Hub's pull limits: the jobs that run Docker (`build-image.yml`'s build,
 `release-rust.yml`'s Linux builds, `rust-ci.yml`'s musl builds) pull docker.io
@@ -429,8 +430,10 @@ paths:
 ## Actions
 
 The workflows call the actions at `@main`, so a pull request changing an
-action only takes effect once merged; CI here tests the version on `main`.
-Merge a new action in its own pull request before the workflow that uses it.
+action only takes effect once merged: the workflows CI runs here use the
+actions of `main`, while its `actions` job runs the pull request's version of
+each action. Merge a new action in its own pull request before the workflow
+that uses it.
 
 The setup actions check each download against the SHA-256 digest GitHub
 computed for its asset, read from the API, and require an immutable release.
@@ -505,7 +508,9 @@ A registry image instead: `image: ghcr.io/<owner>/<name>:<tag>` and
 
 [`renovate.default.json5`](renovate.default.json5): `config:best-practices`,
 semantic commits, `dependencies` label, automerge of non-major updates under
-`.github/` and of patch, digest and pin updates from 1.0.0 on, no pinning of the `foulsystem/.github` references, and versions
+`.github/` and of patch, digest and pin updates from 1.0.0 on, once CI passes,
+Actions, tools, crates and Docker Hub images proposed once 3 days old, no
+pinning of the `foulsystem/.github` references, and versions
 annotated with a `# renovate:` comment in workflows and actions:
 
 ```yaml
