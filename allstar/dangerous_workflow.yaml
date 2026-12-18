@@ -1,0 +1,5 @@
+# Dangerous workflows, e.g. script injection or untrusted checkouts under
+# `pull_request_target`. Issue only.
+optConfig:
+  optOutStrategy: true
+action: issue

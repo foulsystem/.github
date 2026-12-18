@@ -1,0 +1,6 @@
+# Outside collaborators with push or admin access. Issue only.
+optConfig:
+  optOutStrategy: true
+action: issue
+pushAllowed: true
+adminAllowed: false

@@ -1,0 +1,5 @@
+# Presence of a SECURITY.md, in the repository or inherited from
+# `foulsystem/.github`. Issue only.
+optConfig:
+  optOutStrategy: true
+action: issue
