@@ -219,16 +219,26 @@ jobs:
     uses: foulsystem/.github/.github/workflows/scorecard.yml@main
 ```
 
-`build-image.yml` (verification commands in the workflow's header):
+`build-image.yml` (verification commands in the workflow's header), with its
+own `concurrency`:
 
 ```yaml
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   pull_request:
     branches:
       - main
+
+# `main` pushes, which tag `latest`, run one at a time: a newer one cancels a
+# waiting one, never a running one, so `latest` can't move back. Each version
+# tag runs on its own, never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-image:
@@ -240,7 +250,8 @@ jobs:
     uses: foulsystem/.github/.github/workflows/build-image.yml@main
     with:
       image: foulwaf
-      tags: latest ${{ github.ref_name }}
+      tags: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
+      baseline: latest
       push: ${{ github.event_name == 'push' }}
       # platforms: linux/amd64,linux/arm64
 ```
