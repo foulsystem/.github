@@ -1,0 +1,26 @@
+{
+    "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+    // The shared preset at HEAD of main, not the one of the pull request.
+    "extends": ["github>foulsystem/.github:renovate.default.json5"],
+    "packageRules": [
+        // A compromised release is usually caught and pulled within days,
+        // and the preset automerges these updates.
+        {
+            "description": "Scanners installed by the setup actions: only releases a week old.",
+            "matchDepNames": ["aquasecurity/trivy", "betterleaks/betterleaks"],
+            "minimumReleaseAge": "7 days"
+        },
+        // Renovate updates itself A LOT, keep some stability by updating once a week.
+        {
+            "description": "Renovate image (validator workflow): weekly. Automerge of minor/patch/digest comes from the shared preset.",
+            "matchDepNames": ["ghcr.io/renovatebot/renovate"],
+            "schedule": ["before 5am on Monday"],
+            "automergeSchedule": ["before 5am on Monday"]
+        },
+        {
+            "description": "betterleaks 2 dropped the SARIF report that the secret scanning workflows upload to code scanning: stay on 1.x.",
+            "matchDepNames": ["betterleaks/betterleaks"],
+            "allowedVersions": "<2"
+        }
+    ]
+}
