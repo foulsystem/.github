@@ -1,0 +1,151 @@
+# Plan: foulsystem/.github
+
+Special org-level `.github` repository ([docs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-dot-github-directories-and-repositories#the-github-repository)) serving three purposes:
+
+1. **Org profile** — `profile/README.md` shown on https://github.com/foulsystem.
+2. **Default community health files** — fallback for every org repo that lacks its own.
+3. **Shared CI** — reusable workflows, composite actions and a Renovate preset,
+   consumed by other repos at `@main` (a change here applies everywhere at
+   once, like [spnngl/.github](https://github.com/spnngl/.github)).
+
+**The repo must be public** (org profile + `workflow_call` from public repos
+require it) and **it is the org's CI trust root**: whoever can push to `main`
+controls the CI of every consuming repo. Hardening `main` (Phase 5) is not
+optional polish.
+
+## Status
+
+Phases 1–5 and the repo-local parts of Phase 7 are implemented (uncommitted).
+Still manual, via org/repo settings: the `main` ruleset, the Allstar GitHub
+App + `prod` environment (`APP_ID`, `PRIVATE_KEY`), the Renovate app install,
+and the Phase 6 rollout to other repos.
+
+## Decisions
+
+| Topic | Decision | Rationale |
+|---|---|---|
+| Workflow linting | **actionlint + zizmor, both** | Complementary: actionlint = correctness (expressions, runner labels, embedded shellcheck — subsumes plain schema validation), zizmor = security (template injection, unpinned actions, excessive permissions). Plain JSON-schema validation adds nothing actionlint doesn't already check. |
+| Conventional commits | **commit-check-action, check-only, every commit of the PR** | Purpose-built for PR enforcement: validates commits + PR title + branch naming (`cchk.toml`), rich PR feedback, SLSA 3 provenance, matching pre-commit hook. cocogitto rejected: its edge is release tooling (`cog bump`), which we don't use. |
+| Secret scanning | **betterleaks** | Full-history scan, SARIF → code scanning. |
+| Image/vuln scanning | **trivy: scheduled image scan + `trivy fs`/`trivy config` on PRs** | SARIF → code scanning; scheduled image scan (new CVEs appear without a commit), fs/config scan catches lockfile CVEs and IaC misconfig at PR time. |
+| Dependencies | **Renovate hosted GitHub App + shared preset + config validator** | App runs org-wide, no per-repo cron workflow; one preset for the org; validator workflow catches broken configs in PRs. |
+| Runner hardening | **step-security/harden-runner as step 1 of every job** | `egress-policy: block` + `allowed-endpoints` where the endpoint set is known (lint, commit-check); `audit` first where it isn't (trivy DB, renovate), tighten after observing. |
+| Pinning | **All third-party actions and tool versions pinned to SHA/digest** with `# renovate:` / version comments | Supply-chain safety; Renovate preset keeps them updated but must NOT pin our own `foulsystem/.github/...@main` references. |
+
+## Phase 1 — Repository skeleton
+
+- [ ] `profile/README.md` — org profile (move/adapt current root `README.md` content).
+- [ ] Root `README.md` — document the reusable workflows: table of workflow / trigger / required job permissions / inputs, plus caller snippets (spnngl-style).
+- [ ] `LICENSE`.
+- [ ] Community health defaults (org-wide fallback): `SECURITY.md` only, to start.
+- [ ] `.github/actionlint.yaml` and `.github/zizmor.yml` for this repo itself.
+- [ ] `CODEOWNERS` — every change here reviewed by an owner.
+
+## Phase 2 — Reusable workflows (`.github/workflows/`, `on: workflow_call`)
+
+All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
+`timeout-minutes`, harden-runner first step, every action SHA-pinned.
+
+- [ ] `commit-check.yml`
+  - [commit-check-action](https://github.com/commit-check/commit-check-action) (SHA-pinned) on every commit of the PR; caller's `cchk.toml` respected if present.
+  - Inputs: pass-through toggles (message, branch, PR title — defaults on).
+  - Permissions: `contents: read`, `pull-requests: read` (plus `write` only if PR-comment feedback is enabled). Harden-runner: `block` (Python action — allow PyPI endpoints if it installs at runtime).
+- [ ] `lint-workflows.yml`
+  - actionlint (pinned docker image by digest) + zizmor (pinned), reading caller's `.github/actionlint.yaml` / `.github/zizmor.yml`.
+  - Permissions: `contents: read`. Harden-runner: `block`.
+- [ ] `betterleaks.yml`
+  - Full-history secret scan on PRs (`fetch-depth: 0`), SARIF upload to code scanning. Scan PR head commit (not the synthetic merge commit). Caller config: `.betterleaks.toml`, `.betterleaksignore`. Fork PRs: scan still fails the job, upload skipped (read-only token).
+  - Input: `confidence` (default `medium`).
+  - Permissions: `contents: read`, `security-events: write`. Harden-runner: `block`.
+- [ ] `betterleaks-github.yml`
+  - Scheduled scan of the caller's PRs, issues and issue comments for secrets; SARIF upload.
+  - Input: `confidence` (default `medium`).
+  - Permissions: `contents: read`, `issues: read`, `pull-requests: read`, `security-events: write`. Harden-runner: `block`.
+- [ ] `trivy-image-scan.yml`
+  - Scheduled scan of the caller's ghcr.io images; SARIF upload; report-only (no fail — new CVEs arrive without commits).
+  - Inputs: `packages` (whitespace-separated), `max-age-days`.
+  - Permissions: `contents: read`, `packages: read`, `security-events: write`. Harden-runner: `audit` initially (trivy DB endpoints), then `block`.
+- [ ] `trivy-fs.yml`
+  - `trivy fs` + `trivy config` on the caller's checkout for PRs (lockfile CVEs, IaC misconfig); SARIF upload; ignore file `.trivyignore.yaml`.
+  - Gate policy: fails on Critical/High with a fix available; everything else report-only via SARIF. Input `fail` (default `true`) to turn the gate off.
+  - Permissions: `contents: read`, `security-events: write`. Harden-runner: `audit` initially (trivy DB endpoints), then `block`.
+- [ ] `dependency-review.yml`
+  - GitHub native [dependency-review-action](https://github.com/actions/dependency-review-action) on PRs: blocks newly introduced vulnerable dependencies. Free on public repos (private needs GHAS).
+  - Permissions: `contents: read`. Harden-runner: `block`.
+- [ ] `scorecard.yml`
+  - Scheduled [OpenSSF Scorecard](https://github.com/ossf/scorecard-action) run, SARIF upload. Pairs with Allstar (same project family: Allstar enforces, Scorecard measures).
+  - Permissions: `contents: read`, `security-events: write`, `id-token: write` (publish). Harden-runner: `audit`, then `block`.
+- [ ] `renovate-config.yml`
+  - `renovate-config-validator --strict` in the pinned renovate container (by digest).
+  - Input: `config-files` (empty = auto-discover).
+  - Permissions: `contents: read`. Harden-runner: not applicable inside container jobs — document this limitation instead.
+
+## Phase 3 — Composite actions (`.github/actions/`)
+
+Only if a step sequence is reused by several workflows; otherwise skip (less
+code > more code):
+
+- [ ] `setup-betterleaks/` — install pinned, checksum-verified betterleaks binary.
+- [ ] `scan-image/` — trivy single-image scan with SARIF output, ignore file `.trivyignore.yaml`, optional `fail:` input and `baseline:` image for PR comparison.
+
+Note: actions referenced by the reusable workflows at `@main` only take
+effect once merged — CI tests the `main` version (document like spnngl does).
+
+## Phase 4 — Renovate preset
+
+- [ ] `renovate.default.json5` (not `default.json`, so callers must name it explicitly — avoids accidental bare `github>foulsystem/.github` pickup):
+  - `config:best-practices`, semantic commits, `dependencies` label.
+  - Automerge: non-major GitHub Actions updates.
+  - Regex managers for `# renovate: datasource=... depName=...` version comments in workflows/actions.
+  - **Exclusion rule so `foulsystem/.github/...@main` refs are never pinned.**
+- [ ] Caller snippet in README:
+  ```json5
+  { extends: ["github>foulsystem/.github:renovate.default.json5"] }
+  ```
+
+## Phase 5 — Dogfooding CI for this repo
+
+- [ ] `ci.yml` (`pull_request` → main): calls the reusable workflows via **local paths** (`uses: ./.github/workflows/lint-workflows.yml`) so a PR tests its own version; `concurrency` cancel-in-progress; `permissions: {}` top-level.
+- [ ] `scheduled.yml`: daily cron → betterleaks-github (and image scan if this repo ever publishes images).
+- [ ] Ruleset on `main` (trust-root hardening, manual via org settings): PRs only (no direct pushes), required checks = lint, commit-check, betterleaks, dependency-review; no force-push. Caveat: with a single org owner, ≥1 required review would block every merge (one can't approve one's own PR) — `allstar/branch_protection.yaml` sets `requireApproval: false` for the same reason; require reviews once a second member joins.
+
+## Phase 6 — Rollout to other repos
+
+- [ ] Caller templates in README (copy-paste blocks per workflow, with the permissions each job must grant — a called workflow gets at most the caller job's permissions).
+- [ ] Documented caller `zizmor.yml` exception for the deliberately unpinned `foulsystem/.github/...@main` refs — without it every adopting repo fails its own `lint-workflows` run (`unpinned-uses` finding).
+- [ ] Optionally `workflow-templates/` (org workflow templates with `*.properties.json`) so new repos get a pre-filled "Security"/"CI" starter from the Actions tab.
+- [ ] Enable the hosted Renovate GitHub App on the org, repos extend the shared preset.
+
+## Phase 7 — Org security posture (Allstar)
+
+[ossf/allstar](https://github.com/ossf/allstar) as a GitHub Action (the hosted
+app is retired): continuous org-wide policy checks — branch protection, binary
+artifacts, dangerous workflows, outside collaborators, SECURITY.md presence.
+Complements the per-PR workflows above.
+
+No extra control repo: when no `.allstar` repo exists, Allstar falls back to
+the org's `.github` repo, directory `allstar/` (verified in source:
+`pkg/config/location.go:82-117`, `pkg/config/operator/operator.go:55-60`).
+
+- [ ] Create our own GitHub App for Allstar (App ID + private key).
+- [ ] `allstar/allstar.yaml` (org config) + per-policy configs in `allstar/` of this repo.
+- [ ] Scheduled workflow in this repo from [allstar.yml](https://github.com/ossf/allstar/blob/main/.github/workflows/allstar.yml), container image digest-pinned.
+- [ ] `prod` deployment environment on this repo: `APP_ID` variable, `PRIVATE_KEY` secret, restricted to `main`, no admin bypass. (Environment protection rules need a public repo or a paid plan — public, see above.)
+- [ ] Start in issue-only mode; enable auto-fix per policy once trusted.
+
+## Evaluated, not adopted
+
+- **[mindersec/minder](https://github.com/mindersec/minder)** — policy platform (self-hosted Helm deployment or Custcodian hosted instance) with auto-remediation, OSV dependency policy, sigstore attestation. Heavily overlaps Allstar (repo posture), Renovate (deps) and betterleaks (secrets). Allstar-as-action covers the need with no infrastructure; revisit only if auto-remediation at scale becomes necessary.
+- **[ossf/oss-crs](https://github.com/ossf/oss-crs)** — orchestration framework for LLM-based autonomous bug-finding/fixing (Cyber Reasoning Systems) against OSS-Fuzz-format projects. Not a CI/policy tool; out of scope. If continuous fuzzing is wanted later, ClusterFuzzLite is the CI-native path.
+
+## Settled questions
+
+1. Commit checks: check-only, every commit of PRs. No release workflow.
+2. trivy: both the scheduled image scan and `trivy fs`/`trivy config` on PRs.
+3. betterleaks: both workflows — git history (PRs) and GitHub metadata (scheduled).
+4. Renovate: hosted GitHub App.
+5. Runners: GitHub-hosted only — harden-runner applies everywhere (except `container:` jobs).
+6. Health files: `SECURITY.md` only, to start.
+7. Conventional commits: **commit-check-action** (cocogitto dropped — release tooling unused).
+8. Allstar: adopted, hosted in this repo (`allstar/` config dir + scheduled workflow), no `.allstar` repo.
+9. Added after review: `dependency-review.yml` and `scorecard.yml` reusable workflows; trivy-fs gate policy (fail on fixable Critical/High, `fail` input); trust-root ruleset + CODEOWNERS; caller zizmor exception for `@main` refs.
