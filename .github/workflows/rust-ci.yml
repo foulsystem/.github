@@ -30,10 +30,12 @@
 # restored everywhere. A pull request's code can't write a cache that a
 # default-branch run restores, so it can't poison one.
 #
-# Egress: the jobs running the caller's recipes fetch crates, toolchains and
-# whatever the caller's build scripts and recipes fetch, which can't be
-# listed, so their egress is audited, not blocked. The others' is blocked:
-# the coverage artifact and GitHub's API.
+# Egress: the jobs running the caller's recipes fetch whatever its build
+# scripts and recipes fetch, which this workflow can't list, so their egress
+# is audited, unless the caller lists those endpoints in `allowed-endpoints`.
+# It is then blocked to them and the jobs' own: GitHub (checkout, setup-just,
+# install-action), the Actions cache, crates.io and static.rust-lang.org. The
+# others' is always blocked: the coverage artifact and GitHub's API.
 
 name: Rust CI
 
@@ -80,6 +82,10 @@ on:
         description: Check out submodules. `true`, `false` or `recursive`.
         type: string
         default: "false"
+      allowed-endpoints:
+        description: The endpoints the recipes need besides GitHub, crates.io and static.rust-lang.org, space-separated, e.g. `registry-1.docker.io:443 *.example.com:443` (the musl recipe's image). Set, it blocks the recipes' jobs' egress to all others. Empty audits it.
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -129,7 +135,15 @@ jobs:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: ${{ inputs.allowed-endpoints != '' && 'block' || 'audit' }}
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            index.crates.io:443
+            release-assets.githubusercontent.com:443
+            static.crates.io:443
+            static.rust-lang.org:443
+            ${{ inputs.allowed-endpoints }}
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -179,7 +193,15 @@ jobs:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: ${{ inputs.allowed-endpoints != '' && 'block' || 'audit' }}
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            index.crates.io:443
+            release-assets.githubusercontent.com:443
+            static.crates.io:443
+            static.rust-lang.org:443
+            ${{ inputs.allowed-endpoints }}
 
       # The pull request's head, not the merge commit: the report's lines must
       # be the head's.
@@ -279,7 +301,15 @@ jobs:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: ${{ inputs.allowed-endpoints != '' && 'block' || 'audit' }}
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            index.crates.io:443
+            release-assets.githubusercontent.com:443
+            static.crates.io:443
+            static.rust-lang.org:443
+            ${{ inputs.allowed-endpoints }}
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -326,7 +356,15 @@ jobs:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: ${{ inputs.allowed-endpoints != '' && 'block' || 'audit' }}
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            index.crates.io:443
+            release-assets.githubusercontent.com:443
+            static.crates.io:443
+            static.rust-lang.org:443
+            ${{ inputs.allowed-endpoints }}
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
