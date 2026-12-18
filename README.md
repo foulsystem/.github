@@ -30,10 +30,9 @@ The shared Renovate preset keeps Renovate from pinning these references.
 A called workflow gets at most the permissions of the calling job, so grant
 them there. Every job hardens its runner with `step-security/harden-runner`,
 except `renovate-config.yml`, which runs in a `container:` where the agent
-can't instrument steps. Egress is blocked to a listed set of endpoints in
-`commit-check.yml`, `lint-workflows.yml`, both betterleaks workflows and
-`dependency-review.yml`; the Trivy and Scorecard workflows only audit it, until
-the runs show their endpoints.
+can't instrument steps. Each hardened job blocks egress to all
+but the endpoints it lists. Trivy's version check and telemetry are off (setup-trivy), so its
+list holds the registries only.
 
 Repository-specific settings stay in the calling repository: `cchk.toml`,
 `.betterleaks.toml`, `.betterleaksignore`, `.trivyignore.yaml`, triggers and

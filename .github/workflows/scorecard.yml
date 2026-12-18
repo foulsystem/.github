@@ -13,8 +13,11 @@
 # no workflow-level `env` or `defaults`, only approved actions. A publication
 # the API rejects (it checks the calling workflow, not this file) only warns.
 #
-# Harden-runner only audits: Scorecard's endpoint set is yet to observe. Switch
-# to `block` with the audited endpoints once the runs show them.
+# Egress is blocked. The checks call GitHub, deps.dev, OSV, OpenSSF Best
+# Practices and OSS-Fuzz's build logs (observed); publishing signs the results
+# with Sigstore (Fulcio, Rekor, TUF), from the job's OIDC token, then posts
+# them to api.scorecard.dev (from scorecard-action's source: not observed, this
+# repository doesn't publish).
 
 name: Scorecard
 
@@ -42,7 +45,20 @@ jobs:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            *.actions.githubusercontent.com:443
+            api.deps.dev:443
+            api.github.com:443
+            api.osv.dev:443
+            api.scorecard.dev:443
+            codeload.github.com:443
+            fulcio.sigstore.dev:443
+            github.com:443
+            oss-fuzz-build-logs.storage.googleapis.com:443
+            rekor.sigstore.dev:443
+            tuf-repo-cdn.sigstore.dev:443
+            www.bestpractices.dev:443
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
