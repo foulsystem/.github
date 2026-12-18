@@ -1,9 +1,10 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
 
 # Checks of this repository. The shared workflows are called through local
-# paths, so a pull request runs its own version of them. Not the actions
-# (setup-betterleaks, setup-trivy, scan-image): the workflows call them at
-# `@main`.
+# paths, so a pull request runs its own version of them. They call the actions
+# (setup-betterleaks, setup-trivy, scan-image) at `@main`: the `actions` job
+# runs the pull request's version of each one, so a broken action can't reach
+# `main`, where every caller would pick it up.
 
 name: CI
 
@@ -67,3 +68,42 @@ jobs:
     uses: ./.github/workflows/renovate-config.yml
     with:
       config-files: renovate.json5 renovate.default.json5
+
+  # scan-image installs Trivy with setup-trivy at `@main`, hence the separate
+  # setup-trivy step.
+  actions:
+    name: Composite actions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install betterleaks
+        uses: ./.github/actions/setup-betterleaks
+
+      - name: Install Trivy
+        uses: ./.github/actions/setup-trivy
+
+      - name: Check the installed binaries
+        run: |
+          betterleaks version
+          trivy --version
+
+      # Report only: a vulnerability published upstream must not fail this
+      # repository's pull requests.
+      - name: Scan an image
+        uses: ./.github/actions/scan-image
+        with:
+          image: docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+          platform: linux/amd64
+          fail: false
