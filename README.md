@@ -26,6 +26,7 @@ The shared Renovate preset keeps Renovate from pinning these references.
 | [`dependency-review.yml`](.github/workflows/dependency-review.yml): vulnerable dependencies a pull request introduces | `pull_request` | `contents: read` | none |
 | [`scorecard.yml`](.github/workflows/scorecard.yml): OpenSSF Scorecard, skipped off the default branch | `schedule`, `push` to the default branch | `contents: read`, `security-events: write`, `id-token: write` | `publish-results` (default `true`) |
 | [`build-image.yml`](.github/workflows/build-image.yml): builds and pushes a ghcr.io image with SLSA provenance, Syft SBOMs and a cosign signature, tagged once scan-image passes | `push` of a tag or to the default branch; `pull_request` with `push: false` | `contents: read`, `packages: write`, `attestations: write`, `id-token: write` | `image`, `tags`, `context`, `file`, `platforms`, `push`, `baseline` |
+| [`release-rust.yml`](.github/workflows/release-rust.yml): releases Rust binaries the caller's `just` recipe builds: archives, SBOMs, cosign signatures, SLSA provenance | `push` of a `v*` tag; `pull_request` with `publish: false` | `contents: write`, `attestations: write`, `id-token: write` | `binaries`, `targets`, `recipe`, `out-dir`, `working-directory`, `submodules`, `publish` |
 | [`renovate-config.yml`](.github/workflows/renovate-config.yml): `renovate-config-validator --strict` | `pull_request` | `contents: read` | `config-files` |
 
 A called workflow gets at most the permissions of the calling job, so grant
@@ -233,6 +234,28 @@ jobs:
       tags: latest ${{ github.ref_name }}
       push: ${{ github.event_name == 'push' }}
       # platforms: linux/amd64,linux/arm64
+```
+
+`release-rust.yml` (the recipe contract and verification commands in the
+workflow's header):
+
+```yaml
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release:
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    uses: foulsystem/.github/.github/workflows/release-rust.yml@main
+    with:
+      binaries: foulwaf-spoa
+      submodules: true
+      # targets: x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin
 ```
 
 `renovate-config.yml`:

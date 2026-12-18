@@ -92,6 +92,19 @@ jobs:
       platforms: linux/amd64,linux/arm64
       push: false
 
+  # Builds and packs only. The sign, attest and publish steps are skipped, but
+  # their permissions must still be granted.
+  release-rust:
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release-rust.yml
+    with:
+      binaries: release-test
+      working-directory: .github/testdata/release-rust
+      publish: false
+
   # scan-image installs Trivy with setup-trivy at `@main`, hence the separate
   # setup-trivy step. Egress: the setup downloads, Trivy's databases (see
   # trivy-fs.yml) and Docker Hub for the scanned image.

@@ -38,6 +38,7 @@ publish) and `trivy-image-scan`'s scan job (no image here).
 | Dependencies | **Renovate hosted GitHub App + shared preset + config validator** | App runs org-wide, no per-repo cron workflow; one preset for the org; validator workflow catches broken configs in PRs. |
 | Runner hardening | **step-security/harden-runner as step 1 of every job** | `egress-policy: block` + `allowed-endpoints` where the endpoint set is known (lint, commit-check); `audit` first where it isn't (trivy DB, renovate), tighten after observing. |
 | Images | **`build-image.yml`: build in the reusable workflow, push to ghcr.io, `actions/attest` provenance + Syft SPDX SBOM per platform, cosign keyless signature, all pushed next to the image** | Built inside the reusable workflow, the provenance's signer is our workflow, not the caller's: SLSA Build L3. Standalone Syft rather than BuildKit's SBOM: one SBOM tool for images and binaries, attested like the provenance. cosign for admission controllers that verify signatures rather than GitHub attestations. Grype rejected: overlaps Trivy. |
+| Rust releases | **`release-rust.yml`: the caller's `just RECIPE TARGET` builds on a native runner per target; the workflow packs, makes a Syft SBOM, signs (cosign keyless), attests (SLSA provenance + SBOM) and publishes the GitHub Release** | The caller's recipe is already its CI build (foulwaf's `just musl`: Alpine container, mold, static-PIE checks), so releases ship what CI tested. The build runs in the reusable workflow: SLSA Build L3. cargo-auditable is the recipe's: the SBOM lists the crates it embeds, and the workflow fails without any. Targets: x86_64/aarch64 Linux musl (static, checked), aarch64 macOS. |
 | Pinning | **All third-party actions and tool versions pinned to SHA/digest** with `# renovate:` / version comments | Supply-chain safety; Renovate preset keeps them updated but must NOT pin our own `foulsystem/.github/...@main` references. |
 
 ## Phase 1 — Repository skeleton
@@ -87,6 +88,10 @@ All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
   - Build (Buildx, QEMU for foreign platforms, no cache: a PR-writable cache would poison releases) and push to `ghcr.io/OWNER/IMAGE` by digest, untagged; then, in jobs that run no caller code, SLSA provenance attestation, cosign keyless signature, and per-platform Syft SPDX SBOM attestations, pushed to the registry, and a per-platform scan-image gate (Critical with a fix, not in `baseline`); tags last, once all passed, so a tag never points at an unsigned or failing image.
   - Inputs: `image`, `tags`, `context`, `file`, `platforms`, `push` (`false` on PRs: build only), `baseline`.
   - Permissions: `contents: read`, `packages: write`, `attestations: write`, `id-token: write`. Harden-runner: `audit` for the build (caller's Dockerfile), `block` for the others.
+- [ ] `release-rust.yml`
+  - `v*` tag → build matrix (caller's `just` recipe, runner of the target's architecture, no write access, no OIDC token) → package matrix (static check, reproducible `REPO-TAG-TARGET.tar.gz` with LICENSE/NOTICE/README, Syft SPDX SBOM, cosign bundle, `actions/attest` provenance + SBOM) → publish (`SHA256SUMS`, `gh release create --generate-notes`).
+  - Inputs: `binaries`, `targets`, `recipe` (`musl`), `out-dir` (`target/musl/{target}`), `working-directory`, `submodules`, `publish` (`false` on PRs: build and pack only).
+  - Permissions: `contents: write`, `attestations: write`, `id-token: write`. Harden-runner: `audit` for the build (caller's recipe; not on macOS), `block` for the others.
 - [ ] `renovate-config.yml`
   - `renovate-config-validator --strict` in the pinned renovate container (by digest).
   - Input: `config-files` (empty = auto-discover).
