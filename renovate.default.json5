@@ -25,6 +25,15 @@
             "automerge": true
         },
         {
+            "description": "A hijacked tag (tj-actions/changed-files) is usually caught within days: wait before proposing an Action, a GitHub-released tool or an image. Docker Hub is the only registry with release timestamps, hence optional: images elsewhere update at once.",
+            "matchDatasources": ["github-tags", "github-releases", "docker"],
+            "minimumReleaseAge": "3 days"
+        },
+        {
+            "matchDatasources": ["docker"],
+            "minimumReleaseAgeBehaviour": "timestamp-optional"
+        },
+        {
             "description": "Shared workflows and actions of foulsystem/.github are called at @main on purpose: never pin them to a digest.",
             "matchDepNames": ["foulsystem/.github"],
             "enabled": false
