@@ -84,8 +84,8 @@ All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
   - Scheduled [OpenSSF Scorecard](https://github.com/ossf/scorecard-action) run, SARIF upload. Pairs with Allstar (same project family: Allstar enforces, Scorecard measures).
   - Permissions: `contents: read`, `security-events: write`, `id-token: write` (publish). Harden-runner: `audit`, then `block`.
 - [ ] `build-image.yml`
-  - Build (Buildx, QEMU for foreign platforms, no cache: a PR-writable cache would poison releases) and push to `ghcr.io/OWNER/IMAGE`; then, in jobs that run no caller code, SLSA provenance attestation, cosign keyless signature, and per-platform Syft SPDX SBOM attestations, pushed to the registry.
-  - Inputs: `image`, `tags`, `context`, `file`, `platforms`, `push` (`false` on PRs: build only).
+  - Build (Buildx, QEMU for foreign platforms, no cache: a PR-writable cache would poison releases) and push to `ghcr.io/OWNER/IMAGE` by digest, untagged; then, in jobs that run no caller code, SLSA provenance attestation, cosign keyless signature, and per-platform Syft SPDX SBOM attestations, pushed to the registry, and a per-platform scan-image gate (Critical with a fix, not in `baseline`); tags last, once all passed, so a tag never points at an unsigned or failing image.
+  - Inputs: `image`, `tags`, `context`, `file`, `platforms`, `push` (`false` on PRs: build only), `baseline`.
   - Permissions: `contents: read`, `packages: write`, `attestations: write`, `id-token: write`. Harden-runner: `audit` for the build (caller's Dockerfile), `block` for the others.
 - [ ] `renovate-config.yml`
   - `renovate-config-validator --strict` in the pinned renovate container (by digest).

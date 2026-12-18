@@ -25,7 +25,7 @@ The shared Renovate preset keeps Renovate from pinning these references.
 | [`trivy-image-scan.yml`](.github/workflows/trivy-image-scan.yml): vulnerabilities in the repository's ghcr.io images | `schedule` | `contents: read`, `packages: read`, `security-events: write` | `packages`, `max-age-days` |
 | [`dependency-review.yml`](.github/workflows/dependency-review.yml): vulnerable dependencies a pull request introduces | `pull_request` | `contents: read` | none |
 | [`scorecard.yml`](.github/workflows/scorecard.yml): OpenSSF Scorecard, skipped off the default branch | `schedule`, `push` to the default branch | `contents: read`, `security-events: write`, `id-token: write` | `publish-results` (default `true`) |
-| [`build-image.yml`](.github/workflows/build-image.yml): builds and pushes a ghcr.io image with SLSA provenance, Syft SBOMs and a cosign signature | `push` of a tag or to the default branch; `pull_request` with `push: false` | `contents: read`, `packages: write`, `attestations: write`, `id-token: write` | `image`, `tags`, `context`, `file`, `platforms`, `push` |
+| [`build-image.yml`](.github/workflows/build-image.yml): builds and pushes a ghcr.io image with SLSA provenance, Syft SBOMs and a cosign signature, tagged once scan-image passes | `push` of a tag or to the default branch; `pull_request` with `push: false` | `contents: read`, `packages: write`, `attestations: write`, `id-token: write` | `image`, `tags`, `context`, `file`, `platforms`, `push`, `baseline` |
 | [`renovate-config.yml`](.github/workflows/renovate-config.yml): `renovate-config-validator --strict` | `pull_request` | `contents: read` | `config-files` |
 
 A called workflow gets at most the permissions of the calling job, so grant

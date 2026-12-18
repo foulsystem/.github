@@ -1,10 +1,13 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
 
 # Reusable: builds the calling repository's container image, pushes it to
-# ghcr.io, and pushes next to it:
+# ghcr.io by digest, untagged, and pushes next to it:
 # - a SLSA build provenance attestation (GitHub artifact attestation);
 # - an SPDX SBOM attestation per platform, made by Syft from the pushed image;
 # - a cosign keyless signature (Sigstore), for admission controllers.
+# Then it tags the image, unless the scan-image gate finds, on any platform,
+# a Critical vulnerability with a fix that `baseline` doesn't have: a tag
+# never points at an unsigned or failing image.
 #
 # The build runs in this workflow, so the provenance's signer is this
 # workflow, not the caller's: SLSA Build Level 3. Only the attestation and
@@ -58,9 +61,13 @@ on:
         type: string
         default: linux/amd64
       push:
-        description: Push, attest and sign the image. False only builds it, e.g. on pull requests.
+        description: Push, attest, sign, scan and tag the image. False only builds it, e.g. on pull requests.
         type: boolean
         default: true
+      baseline:
+        description: A tag of the image the new one replaces, e.g. `latest`. The gate then fails only on the findings it doesn't have. None gates every finding.
+        type: string
+        default: ""
     outputs:
       image:
         description: The image's name, e.g. `ghcr.io/foulsystem/foulwaf`.
@@ -81,6 +88,8 @@ jobs:
       packages: write
     outputs:
       image: ${{ steps.prepare.outputs.image }}
+      tags: ${{ steps.prepare.outputs.tags }}
+      baseline: ${{ steps.prepare.outputs.baseline }}
       digest: ${{ steps.manifests.outputs.digest }}
       manifests: ${{ steps.manifests.outputs.manifests }}
     steps:
@@ -97,6 +106,7 @@ jobs:
       - id: prepare
         name: Check the inputs
         env:
+          BASELINE: ${{ inputs.baseline }}
           IMAGE: ${{ inputs.image }}
           PUSH: ${{ inputs.push }}
           TAGS: ${{ inputs.tags }}
@@ -112,7 +122,7 @@ jobs:
             echo "::error::No tag given: pushing needs one."
             exit 1
           fi
-          for tag in "${tags[@]}"; do
+          for tag in "${tags[@]}" ${BASELINE:+"$BASELINE"}; do
             if [[ ! "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
               echo "::error title=Invalid tag::$tag"
               exit 1
@@ -120,6 +130,7 @@ jobs:
           done
           {
             echo "image=$image"
+            echo "baseline=${BASELINE:+$image:$BASELINE}"
             echo "tags<<EOF"
             for tag in "${tags[@]}"; do echo "$image:$tag"; done
             echo "EOF"
@@ -137,9 +148,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
 
-      # No BuildKit attestations: the provenance and SBOMs are the attest
-      # jobs'. No cache: a cache a pull request can write would poison the
-      # pushed image.
+      # Pushed by digest only: the tag job tags it. No BuildKit attestations:
+      # the provenance and SBOMs are the attest jobs'. No cache: a cache a
+      # pull request can write would poison the pushed image.
       - id: build
         name: Build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -147,8 +158,7 @@ jobs:
           context: ${{ inputs.context }}
           file: ${{ inputs.file }}
           platforms: ${{ inputs.platforms }}
-          push: ${{ inputs.push }}
-          tags: ${{ steps.prepare.outputs.tags }}
+          outputs: ${{ inputs.push && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', steps.prepare.outputs.image) || '' }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -277,3 +287,91 @@ jobs:
           sbom-path: ${{ runner.temp }}/sbom.spdx.json
           push-to-registry: true
           create-storage-record: false
+
+
+  # The gate, per platform. Reads the caller's `.trivyignore.yaml`, runs none
+  # of its code. Code scanning gets the findings from trivy-image-scan.yml.
+  scan:
+    name: Scan ${{ matrix.platform }}
+    needs: build
+    if: inputs.push
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.build.outputs.manifests) }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            ghcr.io:443
+            github.com:443
+            mirror.gcr.io:443
+            objects.githubusercontent.com:443
+            pkg-containers.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+
+      - name: Scan
+        uses: foulsystem/.github/.github/actions/scan-image@main
+        with:
+          image: ${{ needs.build.outputs.image }}@${{ needs.build.outputs.digest }}
+          platform: ${{ matrix.platform }}
+          baseline: ${{ needs.build.outputs.baseline }}
+          fail: true
+
+  # Last: once a tag points at the image, its signature, attestations and
+  # scan are there. `--prefer-index=false` keeps a single-platform image's
+  # manifest as is: the tag's digest is the signed one, which it checks.
+  tag:
+    name: Tag
+    needs: [build, sign, sbom, scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            ghcr.io:443
+
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+
+      - name: Tag
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          IMAGE: ${{ needs.build.outputs.image }}
+          TAGS: ${{ needs.build.outputs.tags }}
+        run: |
+          set -euo pipefail
+          read -ra tags -d '' <<< "$TAGS" || true
+          docker buildx imagetools create --prefer-index=false "${tags[@]/#/--tag=}" "$IMAGE@$DIGEST"
+          for tag in "${tags[@]}"; do
+            digest="$(docker buildx imagetools inspect --format '{{ json .Manifest }}' "$tag" | jq -r .digest)"
+            if [[ "$digest" != "$DIGEST" ]]; then
+              echo "::error::$tag is $digest, not $DIGEST."
+              exit 1
+            fi
+          done
