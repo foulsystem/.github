@@ -7,7 +7,8 @@
 # needs `contents: read`.
 #
 # Egress is blocked: zizmor-action installs zizmor from PyPI and zizmor's online
-# audits call the GitHub API; the actionlint image comes from Docker Hub.
+# audits call the GitHub API. The runner pulls the actionlint image before
+# harden-runner starts.
 
 name: Workflow Linting
 
@@ -30,12 +31,9 @@ jobs:
           egress-policy: block
           allowed-endpoints: >
             api.github.com:443
-            auth.docker.io:443
             files.pythonhosted.org:443
             github.com:443
-            production.cloudflare.docker.com:443
             pypi.org:443
-            registry-1.docker.io:443
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
