@@ -1,0 +1,7 @@
+# Test crate of rust-ci.yml (ci.yml).
+[package]
+name = "rust-ci-test"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false

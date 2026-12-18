@@ -1,0 +1,370 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# Reusable: the CI of a Rust repository, for pull requests and pushes to the
+# default branch. Every job runs a recipe of the caller's justfile, so CI runs
+# what a developer runs locally, and the checks themselves (lints, tests,
+# coverage floor, ...) stay the caller's:
+# - check: `just CHECK-RECIPE`, with the `tools` installed;
+# - coverage: `just COVERAGE-RECIPE --cobertura --output-path FILE` on the
+#   pull request's head, with the `coverage-tools` installed. The recipe
+#   passes these arguments to `cargo llvm-cov report` (or writes a Cobertura
+#   report to FILE otherwise) and fails under its own floor. The report goes
+#   to GitHub's code coverage, unless `upload-coverage` is false;
+# - msrv: `just MSRV-RECIPE`, which installs the MSRV toolchain and checks
+#   with it;
+# - musl: `just MUSL-RECIPE TARGET` on a runner of the target's architecture,
+#   with docker and no Rust toolchain set up: the recipe builds in a
+#   container;
+# - required: fails unless every other job succeeded or was skipped, the one
+#   status for the caller's ruleset to require.
+# An empty recipe input skips its job. The jobs set up the toolchain of the
+# caller's rust-toolchain.toml (`rustup toolchain install`).
+#
+# The jobs need `contents: read` and `code-quality: write`, even with
+# `upload-coverage: false`: a called workflow's job asks for its permissions
+# whether it runs or not. Only the upload job, which runs none of the
+# caller's code, gets `code-quality: write`. Pull requests from forks get no
+# upload: the action skips them.
+#
+# Cache (Swatinem/rust-cache): saved by pushes to the default branch only, and
+# restored everywhere. A pull request's code can't write a cache that a
+# default-branch run restores, so it can't poison one.
+#
+# Egress: the jobs running the caller's recipes fetch crates, toolchains and
+# whatever the caller's build scripts and recipes fetch, which can't be
+# listed, so their egress is audited, not blocked. The others' is blocked:
+# the coverage artifact and GitHub's API.
+
+name: Rust CI
+
+on:
+  workflow_call:
+    inputs:
+      check-recipe:
+        description: The `just` recipe of the check job. Empty skips the job.
+        type: string
+        default: check
+      tools:
+        description: The tools the check job installs with taiki-e/install-action, comma-separated, each pinned, e.g. `cargo-nextest@0.9.154,cargo-deny@0.22.3`.
+        type: string
+        default: ""
+      coverage-recipe:
+        description: The `just` recipe of the coverage job, given `--cobertura --output-path FILE`. Empty skips the job.
+        type: string
+        default: cov
+      coverage-tools:
+        description: The tools the coverage job installs, as `tools`, e.g. `cargo-llvm-cov@0.9.4,cargo-nextest@0.9.154`.
+        type: string
+        default: ""
+      upload-coverage:
+        description: Upload the coverage report to GitHub's code coverage.
+        type: boolean
+        default: true
+      msrv-recipe:
+        description: The `just` recipe of the MSRV job. Empty skips the job.
+        type: string
+        default: msrv
+      musl-recipe:
+        description: The `just` recipe of the musl job, given the target. Empty skips the job.
+        type: string
+        default: musl
+      musl-targets:
+        description: "The musl job's targets, whitespace-separated: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`. Empty skips the job."
+        type: string
+        default: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+      working-directory:
+        description: The directory of the justfile and of rust-toolchain.toml.
+        type: string
+        default: .
+      submodules:
+        description: Check out submodules. `true`, `false` or `recursive`.
+        type: string
+        default: "false"
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      musl: ${{ steps.plan.outputs.musl }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+
+      - id: plan
+        name: Check the inputs
+        env:
+          TARGETS: ${{ inputs.musl-targets }}
+        run: |
+          set -euo pipefail
+          read -ra targets -d '' <<< "$TARGETS" || true
+          matrix='[]'
+          for target in "${targets[@]}"; do
+            case "$target" in
+              x86_64-unknown-linux-musl) runner=ubuntu-latest ;;
+              aarch64-unknown-linux-musl) runner=ubuntu-24.04-arm ;;
+              *) echo "::error title=Unsupported musl target::$target"; exit 1 ;;
+            esac
+            matrix="$(jq -c --arg target "$target" --arg runner "$runner" '. + [{target: $target, runner: $runner}]' <<< "$matrix")"
+          done
+          echo "musl=$matrix" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Check
+    if: inputs.check-recipe != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: ${{ inputs.submodules }}
+
+      - name: Install just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          # renovate: datasource=crate depName=just
+          just-version: "1.59.0"
+
+      - name: Install the toolchain
+        working-directory: ${{ inputs.working-directory }}
+        run: rustup toolchain install
+
+      - name: Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ${{ inputs.working-directory }}
+          save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+      - name: Install the tools
+        if: inputs.tools != ''
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: ${{ inputs.tools }}
+
+      - name: Check
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          RECIPE: ${{ inputs.check-recipe }}
+        run: just "$RECIPE"
+
+  coverage:
+    name: Coverage
+    if: inputs.coverage-recipe != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      # The pull request's head, not the merge commit: the report's lines must
+      # be the head's.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          submodules: ${{ inputs.submodules }}
+
+      - name: Install just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          # renovate: datasource=crate depName=just
+          just-version: "1.59.0"
+
+      - name: Install the toolchain
+        working-directory: ${{ inputs.working-directory }}
+        run: rustup toolchain install
+
+      - name: Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ${{ inputs.working-directory }}
+          save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+      - name: Install the tools
+        if: inputs.coverage-tools != ''
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: ${{ inputs.coverage-tools }}
+
+      - name: Coverage
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          RECIPE: ${{ inputs.coverage-recipe }}
+        run: |
+          set -euo pipefail
+          just "$RECIPE" --cobertura --output-path "$RUNNER_TEMP/cobertura.xml"
+          if [[ ! -s "$RUNNER_TEMP/cobertura.xml" ]]; then
+            echo "::error::No Cobertura report: the recipe must write it to its --output-path."
+            exit 1
+          fi
+
+      - name: Upload the report
+        if: inputs.upload-coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cobertura
+          path: ${{ runner.temp }}/cobertura.xml
+          if-no-files-found: error
+          retention-days: 1
+
+  # Apart from the coverage job, so that the caller's code never runs with
+  # `code-quality: write`.
+  coverage-upload:
+    name: Upload the coverage
+    needs: coverage
+    if: inputs.upload-coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      code-quality: write
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            api.github.com:443
+
+      - name: Download the report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cobertura
+          path: ${{ runner.temp }}/coverage
+
+      - name: Upload to code coverage
+        uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52 # v1.4.4
+        with:
+          file: ${{ runner.temp }}/coverage/cobertura.xml
+          language: Rust
+          label: code-coverage/llvm-cov
+
+  msrv:
+    name: MSRV
+    if: inputs.msrv-recipe != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: ${{ inputs.submodules }}
+
+      - name: Install just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          # renovate: datasource=crate depName=just
+          just-version: "1.59.0"
+
+      # rust-cache keys on the toolchain of rust-toolchain.toml.
+      - name: Install the toolchain
+        working-directory: ${{ inputs.working-directory }}
+        run: rustup toolchain install
+
+      - name: Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ${{ inputs.working-directory }}
+          save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+      - name: MSRV
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          RECIPE: ${{ inputs.msrv-recipe }}
+        run: just "$RECIPE"
+
+  musl:
+    name: musl ${{ matrix.target }}
+    needs: plan
+    if: inputs.musl-recipe != '' && needs.plan.outputs.musl != '[]'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.musl) }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: ${{ inputs.submodules }}
+
+      - name: Install just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          # renovate: datasource=crate depName=just
+          just-version: "1.59.0"
+
+      - name: Build
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          RECIPE: ${{ inputs.musl-recipe }}
+          TARGET: ${{ matrix.target }}
+        run: just "$RECIPE" "$TARGET"
+
+  # A skipped job passes: an empty recipe input skips its job on purpose, and
+  # a job skipped because a job it needs failed leaves that failure here.
+  required:
+    name: Required
+    if: always()
+    needs: [plan, check, coverage, coverage-upload, msrv, musl]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+
+      - name: Every needed job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          failed="$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "::error::\(.key): \(.value.result)"' <<< "$NEEDS")"
+          if [[ -n "$failed" ]]; then
+            echo "$failed"
+            exit 1
+          fi
