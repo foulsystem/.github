@@ -134,7 +134,7 @@ jobs:
           for target in "${targets[@]}"; do
             case "$target" in
               x86_64-unknown-linux-musl) runner=ubuntu-latest ;;
-              aarch64-unknown-linux-musl) runner=ubuntu-24.04-arm ;;
+              aarch64-unknown-linux-musl) runner=ubuntu-26.04-arm ;;
               aarch64-apple-darwin) runner=macos-latest ;;
               *) echo "::error title=Unsupported target::$target"; exit 1 ;;
             esac
