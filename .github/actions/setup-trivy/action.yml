@@ -25,7 +25,8 @@ runs:
           ARM64) arch=ARM64 ;;
           *) echo "::error::unsupported runner architecture: $RUNNER_ARCH"; exit 1 ;;
         esac
-        cd "$RUNNER_TEMP"
+        # A private directory: the caller's steps share $RUNNER_TEMP.
+        cd "$(mktemp -d -p "$RUNNER_TEMP")"
         base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
         tarball="trivy_${TRIVY_VERSION}_Linux-${arch}.tar.gz"
         checksums="trivy_${TRIVY_VERSION}_checksums.txt"
