@@ -14,9 +14,9 @@
 # check. A vulnerability without a fix is nothing a change can act on: it shows
 # in code scanning only.
 #
-# Harden-runner only audits: Trivy's vulnerability and check databases come from
-# OCI registries, an endpoint set yet to observe. Switch to `block` with the
-# audited endpoints once the runs show them.
+# Egress is blocked: Trivy's databases come from mirror.gcr.io, the
+# vulnerability database falling back to ghcr.io. setup-trivy turns off the
+# version check and telemetry (check.trivy.dev).
 
 name: Filesystem Scanning (Trivy)
 
@@ -42,7 +42,15 @@ jobs:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            ghcr.io:443
+            github.com:443
+            mirror.gcr.io:443
+            objects.githubusercontent.com:443
+            pkg-containers.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

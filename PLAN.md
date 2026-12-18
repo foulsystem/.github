@@ -22,9 +22,10 @@ Still manual, via org/repo settings: the `main` ruleset, the Allstar GitHub
 App + `prod` environment (`APP_ID`, `PRIVATE_KEY`), the Renovate app install,
 and the Phase 6 rollout to other repos.
 
-Follow-up after merge: switch the harden-runner of `trivy-fs`, `scorecard`
-and the `ci.yml` `actions` job from `audit` to `block`, with the endpoints
-their first runs on `main` report.
+Every harden-runner blocks egress, to the endpoints the first runs on `main`
+reported. Not observed yet, so to check on their first run: Scorecard's
+publishing endpoints (Sigstore, api.scorecard.dev; this repository doesn't
+publish) and `trivy-image-scan`'s scan job (no image here).
 
 ## Decisions
 

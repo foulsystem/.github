@@ -77,7 +77,8 @@ jobs:
       config-files: renovate.json5 renovate.default.json5
 
   # scan-image installs Trivy with setup-trivy at `@main`, hence the separate
-  # setup-trivy step.
+  # setup-trivy step. Egress: the setup downloads, Trivy's databases (see
+  # trivy-fs.yml) and Docker Hub for the scanned image.
   actions:
     name: Composite actions
     runs-on: ubuntu-latest
@@ -88,7 +89,17 @@ jobs:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            auth.docker.io:443
+            ghcr.io:443
+            github.com:443
+            index.docker.io:443
+            mirror.gcr.io:443
+            objects.githubusercontent.com:443
+            pkg-containers.githubusercontent.com:443
+            production.cloudfront.docker.com:443
+            release-assets.githubusercontent.com:443
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
