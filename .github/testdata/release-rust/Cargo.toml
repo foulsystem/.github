@@ -1,0 +1,6 @@
+# Test crate of release-rust.yml (ci.yml).
+[package]
+name = "release-test"
+version = "0.0.0"
+edition = "2024"
+publish = false
