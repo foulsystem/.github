@@ -414,8 +414,11 @@ jobs:
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
+          # imagetools create reads the image's blobs, which ghcr.io serves
+          # from pkg-containers.githubusercontent.com.
           allowed-endpoints: >
             ghcr.io:443
+            pkg-containers.githubusercontent.com:443
 
       - name: Log in to ghcr.io
         env:
