@@ -1,0 +1,129 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# Reusable: scans the calling repository's checkout with Trivy, `trivy fs` for
+# vulnerable dependencies (lockfiles) and `trivy config` for misconfigurations
+# (Dockerfiles, Kubernetes, Terraform, ...), and uploads the High and Critical
+# findings to code scanning. The job needs `contents: read` and
+# `security-events: write`. Pull requests from forks get a read-only token:
+# they are scanned, but their findings are not uploaded.
+#
+# Trivy reads `.trivyignore.yaml` from the repository root.
+#
+# The gate: with `fail`, the job fails on a High or Critical vulnerability with
+# a fixed version available, and on a failed High or Critical misconfiguration
+# check. A vulnerability without a fix is nothing a change can act on: it shows
+# in code scanning only.
+#
+# Harden-runner only audits: Trivy's vulnerability and check databases come from
+# OCI registries, an endpoint set yet to observe. Switch to `block` with the
+# audited endpoints once the runs show them.
+
+name: Filesystem Scanning (Trivy)
+
+on:
+  workflow_call:
+    inputs:
+      fail:
+        description: "Fail on a High or Critical finding with a fix available. `false`: report only."
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  trivy-fs:
+    name: Trivy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Remote, not `./`: a local path would resolve in the caller's checkout.
+      - name: Install Trivy
+        uses: foulsystem/.github/.github/actions/setup-trivy@main
+
+      # Findings don't fail these steps: the gate below does, after the upload.
+      - name: Scan
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/trivy"
+          mkdir -p "$out"
+          # Trivy rejects a missing --ignorefile.
+          args=()
+          if [[ -f .trivyignore.yaml ]]; then args=(--ignorefile .trivyignore.yaml); fi
+          # vuln only: Trivy's default also looks for secrets, which are
+          # betterleaks' job.
+          trivy fs --scanners vuln "${args[@]}" --format json --output "$out/fs.json" .
+          trivy config "${args[@]}" --format json --output "$out/config.json" .
+          for report in fs config; do
+            trivy convert --format table "$out/$report.json"
+            trivy convert --format sarif --output "$out/$report.sarif" "$out/$report.json"
+            # SARIF: Trivy maps High and Critical to the `error` level.
+            jq '.runs[].results |= map(select(.level == "error"))' "$out/$report.sarif" > "$out/$report.sarif.tmp"
+            mv "$out/$report.sarif.tmp" "$out/$report.sarif"
+          done
+          echo "TRIVY_OUT=$out" >> "$GITHUB_ENV"
+
+      # Code scanning tracks alerts per category: one per scanner, so that
+      # fixed findings close.
+      - name: Upload filesystem SARIF to code scanning
+        if: >-
+          github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ env.TRIVY_OUT }}/fs.sarif
+          category: trivy-fs
+
+      - name: Upload configuration SARIF to code scanning
+        if: >-
+          github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ env.TRIVY_OUT }}/config.sarif
+          category: trivy-config
+
+      - name: Gate
+        env:
+          FAIL: ${{ inputs.fail }}
+        run: |
+          set -euo pipefail
+          jq -s '
+            [.[0].Results[]?.Vulnerabilities[]?
+              | select((.Severity == "CRITICAL" or .Severity == "HIGH") and .Status == "fixed")
+              | {id: .VulnerabilityID, target: .PkgName, version: .InstalledVersion, fix: .FixedVersion, severity: .Severity}] as $vulns
+            | [.[1].Results[]?.Misconfigurations[]?
+              | select((.Severity == "CRITICAL" or .Severity == "HIGH") and .Status == "FAIL")
+              | {id: .ID, target: .Title, version: "", fix: (.Resolution // ""), severity: .Severity}] as $misconfigs
+            | {vulns: $vulns | unique, misconfigs: $misconfigs | unique}
+          ' "$TRIVY_OUT/fs.json" "$TRIVY_OUT/config.json" > "$TRIVY_OUT/gate.json"
+          {
+            echo "### Trivy"
+            echo
+            jq -r '
+              def rows: .[] | "| \(.severity) | \(.id) | \(.target) | \(.version) | \(.fix) |";
+              if (.vulns | length) + (.misconfigs | length) == 0 then "No High or Critical finding with a fix."
+              else
+                "High and Critical findings with a fix:", "",
+                "| Severity | ID | Package or check | Version | Fixed in or resolution |", "| --- | --- | --- | --- | --- |",
+                (.vulns | rows), (.misconfigs | rows)
+              end
+            ' "$TRIVY_OUT/gate.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          count="$(jq '(.vulns | length) + (.misconfigs | length)' "$TRIVY_OUT/gate.json")"
+          if [[ "$FAIL" == true && "$count" != 0 ]]; then
+            echo "::error::$count High or Critical finding(s) with a fix, see the job summary"
+            exit 1
+          fi

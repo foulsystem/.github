@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# Reusable: scans the pull requests, issues and issue comments of the calling
+# repository for secrets and uploads the findings to code scanning. Meant for
+# a `schedule` trigger. The job needs `contents: read`, `issues: read`,
+# `pull-requests: read` and `security-events: write`.
+#
+# Egress is blocked, so betterleaks runs without `--validation`: validation
+# calls the API of each provider a finding belongs to, an endpoint set that
+# can't be listed.
+
+name: Secret Scanning (betterleaks-github)
+
+on:
+  workflow_call:
+    inputs:
+      confidence:
+        description: Minimum confidence of reported findings (`--confidence`).
+        type: string
+        default: medium
+
+permissions: {}
+
+jobs:
+  betterleaks-github:
+    name: Secret Scanning
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      security-events: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+
+      # Only for `.betterleaks.toml` and `.betterleaksignore`: the scan target
+      # is the GitHub API.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Remote, not `./`: a local path would resolve in the caller's checkout.
+      - name: Install betterleaks
+        uses: foulsystem/.github/.github/actions/setup-betterleaks@main
+
+      - name: Run betterleaks
+        env:
+          CONFIDENCE: ${{ inputs.confidence }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          # Explicit: a URL scan target never loads it.
+          config=()
+          if [[ -f .betterleaks.toml ]]; then config=(--config .betterleaks.toml); fi
+          betterleaks github \
+            "${config[@]}" \
+            --verbose \
+            --redact \
+            --timeout=300 \
+            --confidence="$CONFIDENCE" \
+            --include=prs,issues,issue-comments \
+            --report-format sarif \
+            --report-path betterleaks.sarif \
+            --exit-code 2 \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+
+      - name: Upload SARIF to code scanning
+        if: always() && hashFiles('betterleaks.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: betterleaks.sarif
+          category: betterleaks-github

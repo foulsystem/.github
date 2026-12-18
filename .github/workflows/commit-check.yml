@@ -1,0 +1,70 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# Reusable: checks every commit of a pull request against Conventional Commits,
+# the branch name against Conventional Branch and the pull request title
+# against the commit message rules, with commit-check-action. Check only. The
+# action reads the caller's `cchk.toml` when there is one. The job needs
+# `contents: read` and `pull-requests: read`.
+#
+# The caller triggers on `pull_request`, with `types: [opened, synchronize,
+# reopened, edited]` for `pr-title`: an edited title fires no other type.
+#
+# Egress is blocked: the action installs its pinned wheels from PyPI and
+# verifies their attestation with the GitHub CLI (Sigstore's TUF repositories).
+
+name: Commit Check
+
+on:
+  workflow_call:
+    inputs:
+      message:
+        description: Check every commit message against Conventional Commits.
+        type: boolean
+        default: true
+      branch:
+        description: Check the branch name against Conventional Branch.
+        type: boolean
+        default: true
+      pr-title:
+        description: Check the pull request title against the commit message rules.
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  commit-check:
+    name: Commit Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            files.pythonhosted.org:443
+            github.com:443
+            pypi.org:443
+            tuf-repo-cdn.sigstore.dev:443
+            tuf-repo.github.com:443
+
+      # Full history: the action checks every commit of the pull request.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check commits
+        uses: commit-check/commit-check-action@15adc23891163b25e861e05966fdbe20366a3067 # v2.28.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          message: ${{ inputs.message }}
+          branch: ${{ inputs.branch }}
+          pr-title: ${{ inputs.pr-title }}

@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://www.schemastore.org/zizmor.json
+
+rules:
+  # actionlint rejects the `$/...` self-repository syntax zizmor suggests.
+  self-repository:
+    disable: true
+  # Own actions and workflows are called at `@main` on purpose (README.md).
+  unpinned-uses:
+    config:
+      policies:
+        "foulsystem/*": ref-pin
