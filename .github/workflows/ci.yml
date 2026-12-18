@@ -156,7 +156,7 @@ jobs:
   # scanned image: Docker Hub's, from Google's cache (Docker Hub's pull limits).
   actions:
     name: Composite actions
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -278,7 +278,7 @@ jobs:
       - security-insights
       - rust-ci
       - actions
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     steps:

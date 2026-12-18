@@ -38,7 +38,7 @@ permissions: {}
 jobs:
   discover:
     name: Find images
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       packages: read
@@ -104,7 +104,7 @@ jobs:
     name: Scan ${{ matrix.image }} ${{ matrix.platform }}
     needs: discover
     if: needs.discover.outputs.images != '[]'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read

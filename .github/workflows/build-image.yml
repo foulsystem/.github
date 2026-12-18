@@ -93,7 +93,7 @@ permissions: {}
 jobs:
   build:
     name: Build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -252,7 +252,7 @@ jobs:
     name: Attest provenance and sign
     needs: build
     if: inputs.push
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       attestations: write
@@ -299,7 +299,7 @@ jobs:
     name: SBOM ${{ matrix.platform }}
     needs: build
     if: inputs.push
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       attestations: write
@@ -355,7 +355,7 @@ jobs:
     name: Scan ${{ matrix.platform }}
     needs: build
     if: inputs.push
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -405,7 +405,7 @@ jobs:
   tag:
     name: Tag
     needs: [build, sign, sbom, scan]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       packages: write

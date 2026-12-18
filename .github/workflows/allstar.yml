@@ -34,7 +34,7 @@ env:
 jobs:
   scan:
     name: Allstar policy scan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     container:
       # By digest: tags are mutable. Update it for new Allstar releases.
@@ -81,7 +81,7 @@ jobs:
   analyze:
     name: Analyze results
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     needs: scan
     permissions: {}

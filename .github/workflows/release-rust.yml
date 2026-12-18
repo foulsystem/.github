@@ -83,7 +83,7 @@ permissions: {}
 jobs:
   plan:
     name: Plan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     outputs:
@@ -134,7 +134,7 @@ jobs:
           matrix='[]'
           for target in "${targets[@]}"; do
             case "$target" in
-              x86_64-unknown-linux-musl) runner=ubuntu-latest ;;
+              x86_64-unknown-linux-musl) runner=ubuntu-26.04 ;;
               aarch64-unknown-linux-musl) runner=ubuntu-26.04-arm ;;
               aarch64-apple-darwin) runner=macos-latest ;;
               *) echo "::error title=Unsupported target::$target"; exit 1 ;;
@@ -262,7 +262,7 @@ jobs:
   package:
     name: Package ${{ matrix.target }}
     needs: [plan, build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       attestations: write
@@ -375,7 +375,7 @@ jobs:
     name: Publish
     needs: [plan, package]
     if: inputs.publish
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
