@@ -2,6 +2,17 @@
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
     // The shared preset at HEAD of main, not the one of the pull request.
     "extends": ["github>foulsystem/.github:renovate.default.json5"],
+    // The pins of the test justfiles (`# renovate:` comments), which the
+    // preset's regex manager, for workflows and actions, doesn't read.
+    "customManagers": [
+        {
+            "customType": "regex",
+            "managerFilePatterns": ["/^\\.github/testdata/.+/justfile$/"],
+            "matchStrings": [
+                "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s*\\n\\s*[a-z_]+ := \"(?<currentValue>[^\"@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\""
+            ]
+        }
+    ],
     "packageRules": [
         // A compromised release is usually caught and pulled within days,
         // and the preset automerges these updates.
