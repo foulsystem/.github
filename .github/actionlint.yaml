@@ -1,0 +1,7 @@
+# actionlint configuration of this repository. The `lint-workflows.yml` reusable
+# workflow reads the same file from every caller.
+
+# Repository variables the workflows read: actionlint reports any other
+# `vars.*` as a typo.
+config-variables:
+  - APP_ID

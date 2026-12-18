@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# Reusable: validates the calling repository's Renovate configuration with
+# `renovate-config-validator --strict`, from the pinned Renovate image. Meant
+# for a `pull_request` trigger. The job needs `contents: read`.
+#
+# No harden-runner: the job runs in a `container:`, and harden-runner's agent
+# cannot instrument the steps of a container job. The job runs no network
+# command beyond the checkout.
+
+name: Renovate Config Validation
+
+on:
+  workflow_call:
+    inputs:
+      config-files:
+        description: "Space-separated Renovate config files or shared presets to validate. Empty (default): the validator discovers the repository config."
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Validate Renovate config
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    container:
+      image: ghcr.io/renovatebot/renovate:44.264.1@sha256:35777dd4aa87beee05ba64c7728a2c5e3c70687fdb654909710bac93c697efd1
+      # Root: the checkout of the runner's user can't be written in the container.
+      options: --user 0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # With file arguments, the validator treats them as global config unless
+      # `--no-global`: a preset is not one.
+      - name: Validate
+        env:
+          CONFIG_FILES: ${{ inputs.config-files }}
+        run: |
+          # Word splitting of CONFIG_FILES is intended.
+          # shellcheck disable=SC2086
+          renovate-config-validator --strict ${CONFIG_FILES:+--no-global $CONFIG_FILES}

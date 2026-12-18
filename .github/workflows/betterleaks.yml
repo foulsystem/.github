@@ -1,0 +1,86 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# Reusable: scans the full git history of the calling repository for secrets
+# and uploads the findings to code scanning. The job needs `contents: read` and
+# `security-events: write`. betterleaks reads `.betterleaks.toml` and
+# `.betterleaksignore` from the repository root. Pull requests from forks get a
+# read-only token: they are scanned, but their findings are not uploaded.
+#
+# A pull request is scanned and reported at its head commit, as CodeQL does, not
+# at the merge commit GitHub creates for it: GitHub recreates that commit, even
+# with neither side changed, and a ruleset's code scanning rule then waits for
+# betterleaks results on the new one, which never come.
+#
+# Egress is blocked: betterleaks is a local scan, its release comes from GitHub.
+
+name: Secret Scanning (betterleaks)
+
+on:
+  workflow_call:
+    inputs:
+      confidence:
+        description: Minimum confidence of reported findings (`--confidence`).
+        type: string
+        default: medium
+
+permissions: {}
+
+jobs:
+  betterleaks:
+    name: Secret Scanning
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Remote, not `./`: a local path would resolve in the caller's checkout.
+      - name: Install betterleaks
+        uses: foulsystem/.github/.github/actions/setup-betterleaks@main
+
+      - name: Run betterleaks
+        env:
+          CONFIDENCE: ${{ inputs.confidence }}
+        run: |
+          # Explicit: betterleaks 2 no longer loads it from the scan target.
+          config=()
+          if [[ -f .betterleaks.toml ]]; then config=(--config .betterleaks.toml); fi
+          betterleaks git \
+            "${config[@]}" \
+            --verbose \
+            --redact \
+            --timeout=120 \
+            --confidence="$CONFIDENCE" \
+            --report-format sarif \
+            --report-path betterleaks.sarif \
+            --exit-code 2 \
+            "$GITHUB_WORKSPACE"
+
+      - name: Upload SARIF to code scanning
+        if: >-
+          always() && hashFiles('betterleaks.sarif') != '' &&
+          (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: betterleaks.sarif
+          category: betterleaks
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
+          sha: ${{ github.event.pull_request.head.sha || github.sha }}
