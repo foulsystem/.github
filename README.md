@@ -1,2 +1,321 @@
-# .github
-Org-wide community health files and profile
+# foulsystem/.github
+
+The organization's special `.github` repository:
+
+- `profile/README.md`: the [organization profile](https://github.com/foulsystem).
+- `SECURITY.md`: the security policy of every repository without its own.
+- Reusable workflows, composite actions and a Renovate preset, shared by the
+  `foulsystem` repositories.
+- `allstar/` and `.github/workflows/allstar.yml`: the organization's
+  [Allstar](https://github.com/ossf/allstar) policies, in issue-only mode.
+
+Callers use `@main` on purpose: a change here applies everywhere at once, so
+every change to `main` goes through a reviewed pull request (`CODEOWNERS`).
+The shared Renovate preset keeps Renovate from pinning these references.
+
+## Reusable workflows
+
+| Workflow | Trigger it from | Job permissions | Inputs |
+|----------|-----------------|-----------------|--------|
+| [`commit-check.yml`](.github/workflows/commit-check.yml): Conventional Commits for every commit, branch name and pull request title | `pull_request` (types `opened`, `synchronize`, `reopened`, `edited`) | `contents: read`, `pull-requests: read` | `message`, `branch`, `pr-title` (booleans, default `true`) |
+| [`lint-workflows.yml`](.github/workflows/lint-workflows.yml): actionlint and zizmor, configured by the caller's `.github/actionlint.yaml` and `.github/zizmor.yml` | `pull_request` | `contents: read` | none |
+| [`betterleaks.yml`](.github/workflows/betterleaks.yml): secrets in the git history | `pull_request` | `contents: read`, `security-events: write` | `confidence` |
+| [`betterleaks-github.yml`](.github/workflows/betterleaks-github.yml): secrets in PRs, issues, comments | `schedule` | `contents: read`, `issues: read`, `pull-requests: read`, `security-events: write` | `confidence` |
+| [`trivy-fs.yml`](.github/workflows/trivy-fs.yml): vulnerable dependencies and misconfigurations in the checkout | `pull_request` | `contents: read`, `security-events: write` | `fail` (default `true`) |
+| [`trivy-image-scan.yml`](.github/workflows/trivy-image-scan.yml): vulnerabilities in the repository's ghcr.io images | `schedule` | `contents: read`, `packages: read`, `security-events: write` | `packages`, `max-age-days` |
+| [`dependency-review.yml`](.github/workflows/dependency-review.yml): vulnerable dependencies a pull request introduces | `pull_request` | `contents: read` | none |
+| [`scorecard.yml`](.github/workflows/scorecard.yml): OpenSSF Scorecard, skipped off the default branch | `schedule`, `push` to the default branch | `contents: read`, `security-events: write`, `id-token: write` | `publish-results` (default `true`) |
+| [`renovate-config.yml`](.github/workflows/renovate-config.yml): `renovate-config-validator --strict` | `pull_request` | `contents: read` | `config-files` |
+
+A called workflow gets at most the permissions of the calling job, so grant
+them there. Every job hardens its runner with `step-security/harden-runner`,
+except `renovate-config.yml`, which runs in a `container:` where the agent
+can't instrument steps. Egress is blocked to a listed set of endpoints in
+`commit-check.yml`, `lint-workflows.yml`, both betterleaks workflows and
+`dependency-review.yml`; the Trivy and Scorecard workflows only audit it, until
+the runs show their endpoints.
+
+Repository-specific settings stay in the calling repository: `cchk.toml`,
+`.betterleaks.toml`, `.betterleaksignore`, `.trivyignore.yaml`, triggers and
+`paths` filters.
+
+Pull requests from forks get a read-only token: `betterleaks.yml` and
+`trivy-fs.yml` scan them without uploading the findings to code scanning, and
+still fail on a finding.
+
+### Caller snippets
+
+Complete caller, the one the snippets below extend:
+
+```yaml
+name: Secret Scanning
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions: {}
+
+# Cancels the run of an outdated commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  betterleaks:
+    permissions:
+      contents: read
+      security-events: write
+    uses: foulsystem/.github/.github/workflows/betterleaks.yml@main
+```
+
+Each snippet below is the trigger and jobs of one workflow; keep
+`permissions: {}` and `concurrency` as above.
+
+`commit-check.yml`:
+
+```yaml
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, edited]
+
+jobs:
+  commit-check:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: foulsystem/.github/.github/workflows/commit-check.yml@main
+    # with:
+    #   message: true
+    #   branch: true
+    #   pr-title: true
+```
+
+`lint-workflows.yml`:
+
+```yaml
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  lint:
+    permissions:
+      contents: read
+    uses: foulsystem/.github/.github/workflows/lint-workflows.yml@main
+```
+
+`betterleaks.yml`: see the complete caller above. Optional
+`with: { confidence: high }`.
+
+`betterleaks-github.yml`:
+
+```yaml
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  betterleaks-github:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      security-events: write
+    uses: foulsystem/.github/.github/workflows/betterleaks-github.yml@main
+```
+
+`trivy-fs.yml`:
+
+```yaml
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  trivy-fs:
+    permissions:
+      contents: read
+      security-events: write
+    uses: foulsystem/.github/.github/workflows/trivy-fs.yml@main
+    # with:
+    #   fail: false
+```
+
+`trivy-image-scan.yml`:
+
+```yaml
+on:
+  schedule:
+    - cron: "42 5 * * *"
+  workflow_dispatch:
+
+jobs:
+  trivy-image-scan:
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    uses: foulsystem/.github/.github/workflows/trivy-image-scan.yml@main
+    with:
+      packages: images/fedora images/ubuntu
+```
+
+`dependency-review.yml`:
+
+```yaml
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  dependency-review:
+    permissions:
+      contents: read
+    uses: foulsystem/.github/.github/workflows/dependency-review.yml@main
+```
+
+`scorecard.yml`:
+
+```yaml
+on:
+  schedule:
+    - cron: "29 6 * * 1"
+  push:
+    branches:
+      - main
+
+jobs:
+  scorecard:
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+    uses: foulsystem/.github/.github/workflows/scorecard.yml@main
+```
+
+`renovate-config.yml`:
+
+```yaml
+on:
+  pull_request:
+    paths:
+      - renovate.json5
+
+jobs:
+  renovate-config:
+    permissions:
+      contents: read
+    uses: foulsystem/.github/.github/workflows/renovate-config.yml@main
+    # with:
+    #   config-files: renovate.json5
+```
+
+### Linting callers
+
+The callers' references to this repository are unpinned on purpose, and
+zizmor's `unpinned-uses` flags them: without an exception, every adopting
+repository fails its own `lint-workflows` run. Add to the caller's
+`.github/zizmor.yml`:
+
+```yaml
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "foulsystem/*": ref-pin
+```
+
+`ref-pin` accepts any ref, including `@main`, for `foulsystem/*` only.
+
+## Actions
+
+The workflows call the actions at `@main`, so a pull request changing an
+action only takes effect once merged; CI here tests the version on `main`.
+Merge a new action in its own pull request before the workflow that uses it.
+
+[`setup-betterleaks`](.github/actions/setup-betterleaks/action.yml): installs
+the pinned betterleaks release, checksum-verified. Both betterleaks workflows
+use it.
+
+```yaml
+- uses: foulsystem/.github/.github/actions/setup-betterleaks@main
+```
+
+[`setup-trivy`](.github/actions/setup-trivy/action.yml): installs the pinned
+Trivy release, checksum-verified. `trivy-fs.yml` and `scan-image` use it.
+
+```yaml
+- uses: foulsystem/.github/.github/actions/setup-trivy@main
+```
+
+[`scan-image`](.github/actions/scan-image/action.yml): scans one image with
+Trivy. Logs every finding, sums them up in the job summary, and with
+`fail: true` fails on a Critical vulnerability with a fix. Its `sarif` output
+keeps the High and Critical findings. The ignore file is `.trivyignore.yaml`
+at the repository root. `trivy-image-scan.yml` uses it on the pushed images; to
+scan an image that is built but not pushed, in the build job, give its OCI
+layout. In a pull request, give the pushed image it replaces as `baseline`:
+only the findings it doesn't have fail (not those of upstream's binaries, nor
+a vulnerability published since), and nothing fails when it can't be scanned
+(not pushed yet):
+
+```yaml
+- run: podman save --format oci-dir -o "$RUNNER_TEMP/oci" "$TAG"
+- uses: foulsystem/.github/.github/actions/scan-image@main
+  with:
+    oci-layout: ${{ runner.temp }}/oci
+    baseline: ${{ env.TAG }}
+    platform: linux/${{ env.ARCH }}
+    fail: true
+```
+
+A registry image instead: `image: ghcr.io/<owner>/<name>:<tag>` and
+`platform: linux/<arch>`.
+
+## Renovate preset
+
+[`renovate.default.json5`](renovate.default.json5): `config:best-practices`,
+semantic commits, `dependencies` label, automerge of non-major updates under
+`.github/`, no pinning of the `foulsystem/.github` references, and versions
+annotated with a `# renovate:` comment in workflows and actions:
+
+```yaml
+env:
+  # renovate: datasource=github-releases depName=aquasecurity/trivy
+  TRIVY_VERSION: "0.77.0"
+```
+
+Not named `default.json`, so callers give the file name (Renovate only
+looks up `default.json` for a bare `github>foulsystem/.github`):
+
+```json5
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["github>foulsystem/.github:renovate.default.json5"],
+}
+```
+
+## Allstar
+
+[`.github/workflows/allstar.yml`](.github/workflows/allstar.yml) runs Allstar
+daily against every repository of the organization. With no `.allstar`
+repository, Allstar reads its configuration from [`allstar/`](allstar) here.
+Every policy runs in issue mode. The workflow needs the `prod` environment of
+this repository, with the `APP_ID` variable and `PRIVATE_KEY` secret of the
+organization's Allstar GitHub App.
+
+## Verifying a change
+
+```sh
+actionlint
+zizmor .
+renovate-config-validator --strict --no-global renovate.json5 renovate.default.json5
+```
