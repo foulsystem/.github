@@ -17,7 +17,7 @@ runs:
       shell: bash
       env:
         # renovate: datasource=github-releases depName=sigstore/cosign
-        COSIGN_VERSION: "3.1.6"
+        COSIGN_VERSION: "3.1.7"
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
