@@ -56,7 +56,7 @@ jobs:
       - name: Install CUE
         env:
           # renovate: datasource=github-releases depName=cue-lang/cue
-          CUE_VERSION: "0.18.0"
+          CUE_VERSION: "0.18.1"
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
