@@ -1,0 +1,88 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# Reusable: validates the calling repository's OpenSSF Security Insights file
+# against the v2.2.0 schema. The job needs `contents: read`.
+#
+# The validation the spec documents: `cue vet` against its CUE schema, the
+# official one (the spec's own CI runs the same command). The schema comes from
+# the v2.2.0 tag's commit and is checked against its SHA-256; a new schema
+# version is a deliberate change here, and in every caller's file. Not
+# revanite-io/security-insights-action: it installs the latest CUE through a
+# Node 20 action, fetches the schema by tag without checking it, and
+# interpolates its input into its scripts. Not ossf/si-tooling: a Go library,
+# with no released binary.
+#
+# Egress is blocked: CUE's release on github.com and its digest from the
+# GitHub API, the schema from raw.githubusercontent.com.
+
+name: Security Insights
+
+on:
+  workflow_call:
+    inputs:
+      file:
+        description: Path of the Security Insights file, from the repository root.
+        type: string
+        default: security-insights.yml
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Validate Security Insights
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            objects.githubusercontent.com:443
+            raw.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # CUE's releases have no checksums file: the digest is the one GitHub
+      # computed at upload, which an immutable release can't change.
+      - name: Install CUE
+        env:
+          # renovate: datasource=github-releases depName=cue-lang/cue
+          CUE_VERSION: "0.18.0"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A private directory: the job's steps share $RUNNER_TEMP.
+          cd "$(mktemp -d -p "$RUNNER_TEMP")"
+          tarball="cue_v${CUE_VERSION}_linux_amd64.tar.gz"
+          release="$(gh api "repos/cue-lang/cue/releases/tags/v${CUE_VERSION}")"
+          if ! jq -e .immutable <<<"$release" >/dev/null; then
+            echo "::error::CUE v${CUE_VERSION}: not an immutable release"
+            exit 1
+          fi
+          digest="$(jq -r --arg name "$tarball" '.assets[] | select(.name == $name) | .digest' <<<"$release")"
+          curl -sSfL --proto '=https' --proto-redir '=https' -O "https://github.com/cue-lang/cue/releases/download/v${CUE_VERSION}/${tarball}"
+          echo "${digest#sha256:}  ${tarball}" | sha256sum -c
+          tar -xzf "$tarball" cue
+          sudo install -m 0755 cue /usr/local/bin/cue
+          cue version
+
+      - name: Validate
+        env:
+          FILE: ${{ inputs.file }}
+          SCHEMA_URL: https://raw.githubusercontent.com/ossf/security-insights/701ac2a02ef17fc8b316f5df685428773c51372a/spec/schema.cue # v2.2.0
+          SCHEMA_SHA256: 4e4b61470b5484fc8969f2a8a77ffbe0712a7c8a870c2079188f246c14cd58b1
+        run: |
+          set -euo pipefail
+          schema="$(mktemp -d -p "$RUNNER_TEMP")/schema.cue"
+          curl -sSfL --proto '=https' --proto-redir '=https' -o "$schema" "$SCHEMA_URL"
+          echo "${SCHEMA_SHA256}  ${schema}" | sha256sum -c
+          cue vet -d '#SecurityInsights' "$schema" "$FILE"

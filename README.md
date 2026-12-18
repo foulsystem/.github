@@ -4,6 +4,8 @@ The organization's special `.github` repository:
 
 - `profile/README.md`: the [organization profile](https://github.com/foulsystem).
 - `SECURITY.md`: the security policy of every repository without its own.
+- `security-insights.yml`: this repository's
+  [OpenSSF Security Insights](https://github.com/ossf/security-insights).
 - Reusable workflows, composite actions and a Renovate preset, shared by the
   `foulsystem` repositories.
 - `allstar/` and `.github/workflows/allstar.yml`: the organization's
@@ -28,6 +30,7 @@ The shared Renovate preset keeps Renovate from pinning these references.
 | [`build-image.yml`](.github/workflows/build-image.yml): builds and pushes a ghcr.io image with SLSA provenance, Syft SBOMs and a cosign signature, tagged once scan-image passes | `push` of a tag or to the default branch; `pull_request` with `push: false` | `contents: read`, `packages: write`, `attestations: write`, `id-token: write` | `image`, `tags`, `context`, `file`, `platforms`, `push`, `baseline` |
 | [`release-rust.yml`](.github/workflows/release-rust.yml): releases Rust binaries the caller's `just` recipe builds: archives, SBOMs, cosign signatures, SLSA provenance | `push` of a `v*` tag; `pull_request` with `publish: false` | `contents: write`, `attestations: write`, `id-token: write` | `binaries`, `targets`, `recipe`, `out-dir`, `working-directory`, `submodules`, `publish` |
 | [`renovate-config.yml`](.github/workflows/renovate-config.yml): `renovate-config-validator --strict` | `pull_request` | `contents: read` | `config-files` |
+| [`security-insights.yml`](.github/workflows/security-insights.yml): the Security Insights file against the v2.2.0 schema (`cue vet`) | `pull_request` | `contents: read` | `file` (default `security-insights.yml`) |
 
 A called workflow gets at most the permissions of the calling job, so grant
 them there. Every job hardens its runner with `step-security/harden-runner`,
@@ -273,6 +276,70 @@ jobs:
     uses: foulsystem/.github/.github/workflows/renovate-config.yml@main
     # with:
     #   config-files: renovate.json5
+```
+
+`security-insights.yml`:
+
+```yaml
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  security-insights:
+    permissions:
+      contents: read
+    uses: foulsystem/.github/.github/workflows/security-insights.yml@main
+    # with:
+    #   file: .github/security-insights.yml
+```
+
+### Security Insights
+
+The spec looks for `security-insights.yml` at the repository root or in
+`.github/`. A minimal file, placeholders in `<>`; every field is in the
+[schema](https://github.com/ossf/security-insights/blob/v2.2.0/spec/schema.cue),
+and [this repository's](security-insights.yml) also lists its tools:
+
+```yaml
+header:
+  schema-version: 2.2.0
+  last-updated: "<YYYY-MM-DD>"
+  last-reviewed: "<YYYY-MM-DD>"
+  url: https://raw.githubusercontent.com/foulsystem/<repo>/main/security-insights.yml
+
+project:
+  name: <project>
+  administrators:
+    - name: <name>
+      social: https://github.com/<login>
+      primary: true
+  repositories:
+    - name: <repo>
+      url: https://github.com/foulsystem/<repo>
+      comment: <what the repository holds>
+  vulnerability-reporting:
+    reports-accepted: true
+    bug-bounty-available: false
+    policy: https://github.com/foulsystem/.github/blob/main/SECURITY.md
+
+repository:
+  status: active
+  url: https://github.com/foulsystem/<repo>
+  accepts-change-request: true
+  accepts-automated-change-request: true
+  core-team:
+    - name: <name>
+      social: https://github.com/<login>
+      primary: true
+  license:
+    url: https://github.com/foulsystem/<repo>/blob/main/LICENSE
+    expression: <SPDX expression>
+  security:
+    assessments:
+      self:
+        comment: No self-assessment yet.
 ```
 
 ### Linting callers
