@@ -137,7 +137,11 @@ jobs:
           fi
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$IMAGE"
           read -ra tags -d '' <<< "$TAGS" || true
-          if [[ "$PUSH" == true ]] && (( ${#tags[@]} == 0 )); then
+          # The tags only matter when pushing. On a pull request, a caller's
+          # `github.ref_name` tag is `N/merge`, which no tag can be.
+          if [[ "$PUSH" != true ]]; then
+            tags=() BASELINE=""
+          elif (( ${#tags[@]} == 0 )); then
             echo "::error::No tag given: pushing needs one."
             exit 1
           fi
