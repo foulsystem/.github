@@ -125,7 +125,7 @@ effect once merged — CI tests the `main` version (document like spnngl does).
 
 - [ ] `renovate.default.json5` (not `default.json`, so callers must name it explicitly — avoids accidental bare `github>foulsystem/.github` pickup):
   - `config:best-practices`, semantic commits, `dependencies` label.
-  - Automerge: non-major GitHub Actions updates.
+  - Automerge: non-major updates under `.github/`; patch, digest and pin updates of any dependency from 1.0.0 on.
   - Regex managers for `# renovate: datasource=... depName=...` version comments in workflows/actions.
   - **Exclusion rule so `foulsystem/.github/...@main` refs are never pinned.**
 - [ ] Caller snippet in README:

@@ -494,7 +494,7 @@ A registry image instead: `image: ghcr.io/<owner>/<name>:<tag>` and
 
 [`renovate.default.json5`](renovate.default.json5): `config:best-practices`,
 semantic commits, `dependencies` label, automerge of non-major updates under
-`.github/`, no pinning of the `foulsystem/.github` references, and versions
+`.github/` and of patch, digest and pin updates from 1.0.0 on, no pinning of the `foulsystem/.github` references, and versions
 annotated with a `# renovate:` comment in workflows and actions:
 
 ```yaml
