@@ -349,9 +349,11 @@ jobs:
 
   # A skipped job passes: an empty recipe input skips its job on purpose, and
   # a job skipped because a job it needs failed leaves that failure here.
+  # `always()`, not `!cancelled()`: a skipped required check counts as
+  # passed, so a cancelled run must post a failure.
   required:
     name: Required
-    if: always()
+    if: ${{ always() }}
     needs: [plan, check, coverage, coverage-upload, msrv, musl]
     runs-on: ubuntu-latest
     timeout-minutes: 5
