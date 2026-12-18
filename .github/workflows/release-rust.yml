@@ -236,7 +236,6 @@ jobs:
           egress-policy: block
           allowed-endpoints: >
             *.actions.githubusercontent.com:443
-            *.blob.core.windows.net:443
             *.sigstore.dev:443
             api.github.com:443
             fulcio.githubapp.com:443
@@ -349,7 +348,6 @@ jobs:
           egress-policy: block
           allowed-endpoints: >
             *.actions.githubusercontent.com:443
-            *.blob.core.windows.net:443
             api.github.com:443
             uploads.github.com:443
 
