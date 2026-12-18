@@ -45,7 +45,7 @@ on:
         type: string
         default: check
       tools:
-        description: The tools the check job installs with taiki-e/install-action, comma-separated, each pinned, e.g. `cargo-nextest@0.9.154,cargo-deny@0.22.3`.
+        description: The tools the check job installs with taiki-e/install-action, comma-separated, each pinned to a version install-action has a checksum of, e.g. `cargo-nextest@0.9.154,cargo-deny@0.22.3`.
         type: string
         default: ""
       coverage-recipe:
@@ -153,11 +153,14 @@ jobs:
           workspaces: ${{ inputs.working-directory }}
           save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
 
+      # No fallback to cargo-binstall, which checks no checksum: a version
+      # install-action doesn't know fails (also in the coverage job).
       - name: Install the tools
         if: inputs.tools != ''
         uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: ${{ inputs.tools }}
+          fallback: none
 
       - name: Check
         working-directory: ${{ inputs.working-directory }}
@@ -208,6 +211,7 @@ jobs:
         uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: ${{ inputs.coverage-tools }}
+          fallback: none
 
       - name: Coverage
         working-directory: ${{ inputs.working-directory }}
