@@ -17,11 +17,7 @@
 
 set -euo pipefail
 repo="$1" tag="$2" asset="$3"
-api="repos/${repo}/releases/tags/${tag}"
-# Anonymously if the owner's IP allow list rejects the caller's token
-# (aquasecurity's does): 60 requests an hour per IP address.
-release="$(gh api "$api" 2>/dev/null)" ||
-  release="$(curl -sSf --proto '=https' "https://api.github.com/${api}")"
+release="$(gh api "repos/${repo}/releases/tags/${tag}")"
 if ! jq -e .immutable <<<"$release" >/dev/null; then
   echo "::error::${repo} ${tag}: not an immutable release"
   exit 1
