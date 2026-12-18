@@ -5,9 +5,11 @@
 # a `schedule` trigger. The job needs `contents: read`, `issues: read`,
 # `pull-requests: read` and `security-events: write`.
 #
-# Egress is blocked, so betterleaks runs without `--validation`: validation
+# The git history is betterleaks.yml's: excluded here.
+#
+# Egress is blocked, so betterleaks runs without `--validate`: validation
 # calls the API of each provider a finding belongs to, an endpoint set that
-# can't be listed.
+# can't be listed. The job's timeout bounds the scan: betterleaks 2 has none.
 
 name: Secret Scanning (betterleaks-github)
 
@@ -58,20 +60,26 @@ jobs:
           CONFIDENCE: ${{ inputs.confidence }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          # Explicit: a URL scan target never loads it.
-          config=()
-          if [[ -f .betterleaks.toml ]]; then config=(--config .betterleaks.toml); fi
+          # Explicit: betterleaks 2 loads neither file on its own.
+          args=()
+          if [[ -f .betterleaks.toml ]]; then args+=(--config .betterleaks.toml); fi
+          if [[ -f .betterleaksignore ]]; then args+=(--ignore-file .betterleaksignore); fi
           betterleaks github \
-            "${config[@]}" \
-            --verbose \
+            "${args[@]}" \
             --redact \
-            --timeout=300 \
             --confidence="$CONFIDENCE" \
-            --include=prs,issues,issue-comments \
-            --report-format sarif \
-            --report-path betterleaks.sarif \
+            --include=prs,issues \
+            --exclude=repos \
+            --output betterleaks.json \
             --exit-code 2 \
             "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+
+      - name: Convert the report to SARIF
+        if: always() && hashFiles('betterleaks.json') != ''
+        uses: foulsystem/.github/.github/actions/betterleaks-sarif@main
+        with:
+          report: betterleaks.json
+          sarif: betterleaks.sarif
 
       - name: Upload SARIF to code scanning
         if: always() && hashFiles('betterleaks.sarif') != ''

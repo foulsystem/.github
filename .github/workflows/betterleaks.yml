@@ -3,7 +3,8 @@
 # Reusable: scans the full git history of the calling repository for secrets
 # and uploads the findings to code scanning. The job needs `contents: read` and
 # `security-events: write`. betterleaks reads `.betterleaks.toml` and
-# `.betterleaksignore` from the repository root. Pull requests from forks get a
+# `.betterleaksignore` from the repository root; an ignore entry is the
+# finding's SHA-256, which the alert gives. Pull requests from forks get a
 # read-only token: they are scanned, but their findings are not uploaded.
 #
 # A pull request is scanned and reported at its head commit, as CodeQL does, not
@@ -12,6 +13,7 @@
 # betterleaks results on the new one, which never come.
 #
 # Egress is blocked: betterleaks is a local scan, its release comes from GitHub.
+# The job's timeout bounds the scan: betterleaks 2 has none.
 
 name: Secret Scanning (betterleaks)
 
@@ -59,19 +61,24 @@ jobs:
         env:
           CONFIDENCE: ${{ inputs.confidence }}
         run: |
-          # Explicit: betterleaks 2 no longer loads it from the scan target.
-          config=()
-          if [[ -f .betterleaks.toml ]]; then config=(--config .betterleaks.toml); fi
+          # Explicit: betterleaks 2 loads neither file on its own.
+          args=()
+          if [[ -f .betterleaks.toml ]]; then args+=(--config .betterleaks.toml); fi
+          if [[ -f .betterleaksignore ]]; then args+=(--ignore-file .betterleaksignore); fi
           betterleaks git \
-            "${config[@]}" \
-            --verbose \
+            "${args[@]}" \
             --redact \
-            --timeout=120 \
             --confidence="$CONFIDENCE" \
-            --report-format sarif \
-            --report-path betterleaks.sarif \
+            --output betterleaks.json \
             --exit-code 2 \
             "$GITHUB_WORKSPACE"
+
+      - name: Convert the report to SARIF
+        if: always() && hashFiles('betterleaks.json') != ''
+        uses: foulsystem/.github/.github/actions/betterleaks-sarif@main
+        with:
+          report: betterleaks.json
+          sarif: betterleaks.sarif
 
       - name: Upload SARIF to code scanning
         if: >-

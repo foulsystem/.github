@@ -3,8 +3,7 @@
 # Installs the betterleaks release pinned below to /usr/local/bin, after
 # checking it against the release's checksums. Linux x64 runners only.
 #
-# Pinned to 1.x: betterleaks 2 dropped the SARIF report the workflows upload
-# to code scanning. The Renovate preset holds the dependency below 2.
+# betterleaks 2 has no SARIF report: see the betterleaks-sarif action.
 
 name: Setup betterleaks
 description: Install a checksum-verified betterleaks release.
@@ -16,7 +15,7 @@ runs:
       shell: bash
       env:
         # renovate: datasource=github-releases depName=betterleaks/betterleaks
-        BETTERLEAKS_VERSION: "1.10.1"
+        BETTERLEAKS_VERSION: "2.0.3"
       run: |
         set -euo pipefail
         # A private directory: the caller's steps share $RUNNER_TEMP.
