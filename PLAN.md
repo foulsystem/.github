@@ -137,7 +137,7 @@ effect once merged — CI tests the `main` version (document like spnngl does).
 
 - [ ] `ci.yml` (`pull_request` → main): calls the reusable workflows via **local paths** (`uses: ./.github/workflows/lint-workflows.yml`) so a PR tests its own version; `concurrency` cancel-in-progress; `permissions: {}` top-level.
 - [ ] `scheduled.yml`: daily cron → betterleaks-github (and image scan if this repo ever publishes images).
-- [ ] Ruleset on `main` (trust-root hardening, manual via org settings): PRs only (no direct pushes), required checks = lint, commit-check, betterleaks, dependency-review; no force-push. Caveat: with a single org owner, ≥1 required review would block every merge (one can't approve one's own PR) — `allstar/branch_protection.yaml` sets `requireApproval: false` for the same reason; require reviews once a second member joins.
+- [ ] Ruleset on `main` (trust-root hardening, manual via org settings): PRs only (no direct pushes), required check = `Required`, ci.yml's job that needs every other one; no force-push. Caveat: with a single org owner, ≥1 required review would block every merge (one can't approve one's own PR) — `allstar/branch_protection.yaml` sets `requireApproval: false` for the same reason; require reviews once a second member joins.
 
 ## Phase 6 — Rollout to other repos
 
