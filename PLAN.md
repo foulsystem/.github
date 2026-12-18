@@ -15,10 +15,16 @@ optional polish.
 
 ## Status
 
-Phases 1–5 and the repo-local parts of Phase 7 are implemented (uncommitted).
+Phases 1–5 and the repo-local parts of Phase 7 are implemented (PR #1).
+Done in settings: dependency graph, rebase merge only (no squash, no merge
+commit; the commit check guards every commit that lands on `main`).
 Still manual, via org/repo settings: the `main` ruleset, the Allstar GitHub
 App + `prod` environment (`APP_ID`, `PRIVATE_KEY`), the Renovate app install,
 and the Phase 6 rollout to other repos.
+
+Follow-up after merge: switch the harden-runner of `trivy-fs`, `scorecard`
+and the `ci.yml` `actions` job from `audit` to `block`, with the endpoints
+their first runs on `main` report.
 
 ## Decisions
 
