@@ -7,7 +7,9 @@
 # `security-events: write`. Pull requests from forks get a read-only token:
 # they are scanned, but their findings are not uploaded.
 #
-# Trivy reads `.trivyignore.yaml` from the repository root.
+# Trivy reads `.trivyignore.yaml` from the repository root; on a pull request,
+# the base branch's: the pull request's own entries must not silence its
+# findings.
 #
 # A pull request is scanned and reported at its head commit, not at the merge
 # commit: see betterleaks.yml.
@@ -61,6 +63,16 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
+      - name: Checkout the base's ignore file
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .base
+          sparse-checkout: /.trivyignore.yaml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       # Remote, not `./`: a local path would resolve in the caller's checkout.
       - name: Install Trivy
         uses: foulsystem/.github/.github/actions/setup-trivy@main
@@ -71,9 +83,11 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/trivy"
           mkdir -p "$out"
+          ignore=.trivyignore.yaml
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then ignore=.base/.trivyignore.yaml; fi
           # Trivy rejects a missing --ignorefile.
           args=()
-          if [[ -f .trivyignore.yaml ]]; then args=(--ignorefile .trivyignore.yaml); fi
+          if [[ -f "$ignore" ]]; then args=(--ignorefile "$ignore"); fi
           # vuln only: Trivy's default also looks for secrets, which are
           # betterleaks' job.
           trivy fs --scanners vuln "${args[@]}" --format json --output "$out/fs.json" .

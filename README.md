@@ -43,7 +43,9 @@ list holds the registries only.
 
 Repository-specific settings stay in the calling repository: `cchk.toml`,
 `.betterleaks.toml`, `.betterleaksignore`, `.trivyignore.yaml`, triggers and
-`paths` filters.
+`paths` filters. On a pull request, the scans read `.betterleaks.toml` and
+the ignore files from the base branch: a pull request can't silence its own
+findings.
 
 Pull requests from forks get a read-only token: `betterleaks.yml` and
 `trivy-fs.yml` scan them without uploading the findings to code scanning, and
@@ -453,7 +455,8 @@ digest-verified.
 Trivy. Logs every finding, sums them up in the job summary, and with
 `fail: true` fails on a Critical vulnerability with a fix. Its `sarif` output
 keeps the High and Critical findings. The ignore file is `.trivyignore.yaml`
-at the repository root. `trivy-image-scan.yml` uses it on the pushed images; to
+at the repository root; in a pull request, check out the base branch's.
+`trivy-image-scan.yml` uses it on the pushed images; to
 scan an image that is built but not pushed, in the build job, give its OCI
 layout. In a pull request, give the pushed image it replaces as `baseline`:
 only the findings it doesn't have fail (not those of upstream's binaries, nor

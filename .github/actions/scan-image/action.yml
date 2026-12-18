@@ -10,6 +10,8 @@
 # type=oci,tar=false).
 #
 # Trivy reads its ignore file, `.trivyignore.yaml`, from the working directory.
+# On a pull request, check out the base branch's: the pull request's own
+# entries must not silence its findings.
 # Every finding is logged; the job summary counts them and lists the Critical
 # ones with a fix (not in `baseline`, with one). With `fail: true`, such a
 # finding fails the step: one without a fix is nothing a change can act on. The
