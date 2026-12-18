@@ -19,9 +19,9 @@ The shared Renovate preset keeps Renovate from pinning these references.
 |----------|-----------------|-----------------|--------|
 | [`commit-check.yml`](.github/workflows/commit-check.yml): Conventional Commits for every commit, branch name and pull request title | `pull_request` (types `opened`, `synchronize`, `reopened`, `edited`) | `contents: read`, `pull-requests: read` | `message`, `branch`, `pr-title` (booleans, default `true`) |
 | [`lint-workflows.yml`](.github/workflows/lint-workflows.yml): actionlint and zizmor, configured by the caller's `.github/actionlint.yaml` and `.github/zizmor.yml` | `pull_request` | `contents: read` | none |
-| [`betterleaks.yml`](.github/workflows/betterleaks.yml): secrets in the git history | `pull_request` | `contents: read`, `security-events: write` | `confidence` |
+| [`betterleaks.yml`](.github/workflows/betterleaks.yml): secrets in the git history | `pull_request`, `push` to the default branch | `contents: read`, `security-events: write` | `confidence` |
 | [`betterleaks-github.yml`](.github/workflows/betterleaks-github.yml): secrets in PRs, issues, comments | `schedule` | `contents: read`, `issues: read`, `pull-requests: read`, `security-events: write` | `confidence` |
-| [`trivy-fs.yml`](.github/workflows/trivy-fs.yml): vulnerable dependencies and misconfigurations in the checkout | `pull_request` | `contents: read`, `security-events: write` | `fail` (default `true`) |
+| [`trivy-fs.yml`](.github/workflows/trivy-fs.yml): vulnerable dependencies and misconfigurations in the checkout | `pull_request`, `push` to the default branch | `contents: read`, `security-events: write` | `fail` (default `true`) |
 | [`trivy-image-scan.yml`](.github/workflows/trivy-image-scan.yml): vulnerabilities in the repository's ghcr.io images | `schedule` | `contents: read`, `packages: read`, `security-events: write` | `packages`, `max-age-days` |
 | [`dependency-review.yml`](.github/workflows/dependency-review.yml): vulnerable dependencies a pull request introduces | `pull_request` | `contents: read` | none |
 | [`scorecard.yml`](.github/workflows/scorecard.yml): OpenSSF Scorecard, skipped off the default branch | `schedule`, `push` to the default branch | `contents: read`, `security-events: write`, `id-token: write` | `publish-results` (default `true`) |
@@ -50,17 +50,22 @@ Complete caller, the one the snippets below extend:
 ```yaml
 name: Secret Scanning
 
+# `push` to `main`: code scanning diffs a pull request's alerts against the
+# default branch's analysis, which only these runs upload.
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
 
 permissions: {}
 
-# Cancels the run of an outdated commit.
+# Cancels the run of an outdated pull request commit, never a `main` one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   betterleaks:
@@ -130,10 +135,13 @@ jobs:
     uses: foulsystem/.github/.github/workflows/betterleaks-github.yml@main
 ```
 
-`trivy-fs.yml`:
+`trivy-fs.yml` (`push` to `main` for the same reason as `betterleaks.yml`):
 
 ```yaml
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
