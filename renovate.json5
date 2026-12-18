@@ -11,8 +11,20 @@
             "matchStrings": [
                 "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s*\\n\\s*[a-z_]+ := \"(?<currentValue>[^\"@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\""
             ]
+        },
+        // The test toolchain is the justfiles' image's: tracked as the same
+        // image, it lands in their branch at their version. The built-in
+        // rust-toolchain manager (rust-version datasource) is off: its
+        // release dates aren't the image's, the two would drift.
+        {
+            "customType": "regex",
+            "managerFilePatterns": ["/^\\.github/testdata/rust-ci/rust-toolchain\\.toml$/"],
+            "matchStrings": ["channel = \"(?<currentValue>[^\"]+)\""],
+            "datasourceTemplate": "docker",
+            "depNameTemplate": "docker.io/library/rust"
         }
     ],
+    "rust-toolchain": {"enabled": false},
     "packageRules": [
         // A compromised release is usually caught and pulled within days,
         // and the preset automerges these updates.
