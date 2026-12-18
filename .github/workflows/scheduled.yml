@@ -21,9 +21,9 @@ jobs:
       security-events: write
     uses: ./.github/workflows/betterleaks-github.yml
 
-  # Not published: the Scorecard API verifies the calling workflow, and this
-  # scheduled caller is not a plain scorecard workflow. Code scanning gets the
-  # results either way.
+  # Runs the reusable workflow as callers do. Not published: the Scorecard API
+  # verifies the calling workflow, and this one is not a plain scorecard
+  # workflow. scorecard-publish.yml publishes this repository's results.
   scorecard:
     permissions:
       contents: read
