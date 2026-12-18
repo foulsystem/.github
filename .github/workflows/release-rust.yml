@@ -28,9 +28,11 @@
 # With `publish: false` (pull requests), it builds and packs only. The jobs
 # need `contents: write`, `attestations: write` and `id-token: write`.
 #
-# Egress: the build runs the caller's recipe, whose endpoints can't be listed,
-# so its egress is audited, not blocked; on macOS, harden-runner doesn't run.
-# The other jobs' is blocked: artifacts, the setup downloads, the job's OIDC
+# Egress: the build runs the caller's recipe, whose endpoints this workflow
+# can't list, so its egress is audited, unless the caller lists them in
+# `allowed-endpoints`. It is then blocked to them and the build's own: GitHub
+# (checkout, setup-just), the artifact and crates.io. On macOS, harden-runner
+# doesn't run. The other jobs' is always blocked: artifacts, the setup downloads, the job's OIDC
 # token, Sigstore's public instance (public repositories) and GitHub's
 # (private ones), and the release upload.
 
@@ -67,6 +69,10 @@ on:
         description: Sign, attest and publish the release. Needs a tag push. False only builds and packs, e.g. on pull requests.
         type: boolean
         default: true
+      allowed-endpoints:
+        description: The endpoints the recipe needs besides GitHub and crates.io, space-separated, e.g. `registry-1.docker.io:443 *.example.com:443`. Set, it blocks the Linux builds' egress to all others. Empty audits it.
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -151,7 +157,14 @@ jobs:
         if: runner.os == 'Linux'
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: ${{ inputs.allowed-endpoints != '' && 'block' || 'audit' }}
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            index.crates.io:443
+            release-assets.githubusercontent.com:443
+            static.crates.io:443
+            ${{ inputs.allowed-endpoints }}
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

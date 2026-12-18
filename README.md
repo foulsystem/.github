@@ -27,9 +27,9 @@ The shared Renovate preset keeps Renovate from pinning these references.
 | [`trivy-image-scan.yml`](.github/workflows/trivy-image-scan.yml): vulnerabilities in the repository's ghcr.io images | `schedule` | `contents: read`, `packages: read`, `security-events: write` | `packages`, `max-age-days` |
 | [`dependency-review.yml`](.github/workflows/dependency-review.yml): vulnerable dependencies a pull request introduces | `pull_request` | `contents: read` | none |
 | [`scorecard.yml`](.github/workflows/scorecard.yml): OpenSSF Scorecard, skipped off the default branch | `schedule`, `push` to the default branch | `contents: read`, `security-events: write`, `id-token: write` | `publish-results` (default `true`) |
-| [`build-image.yml`](.github/workflows/build-image.yml): builds and pushes a ghcr.io image with SLSA provenance, Syft SBOMs and a cosign signature, tagged once scan-image passes | `push` of a tag or to the default branch; `pull_request` with `push: false` | `contents: read`, `packages: write`, `attestations: write`, `id-token: write` | `image`, `tags`, `context`, `file`, `platforms`, `push`, `baseline` |
-| [`release-rust.yml`](.github/workflows/release-rust.yml): releases Rust binaries the caller's `just` recipe builds: archives, SBOMs, cosign signatures, SLSA provenance | `push` of a `v*` tag; `pull_request` with `publish: false` | `contents: write`, `attestations: write`, `id-token: write` | `binaries`, `targets`, `recipe`, `out-dir`, `working-directory`, `submodules`, `publish` |
-| [`rust-ci.yml`](.github/workflows/rust-ci.yml): the caller's `just` recipes: check, line coverage (uploaded to code coverage), MSRV, musl builds; one `Required` status | `pull_request`, `push` to the default branch | `contents: read`, `code-quality: write` | `check-recipe`, `tools`, `coverage-recipe`, `coverage-tools`, `upload-coverage`, `msrv-recipe`, `musl-recipe`, `musl-targets`, `working-directory`, `submodules` |
+| [`build-image.yml`](.github/workflows/build-image.yml): builds and pushes a ghcr.io image with SLSA provenance, Syft SBOMs and a cosign signature, tagged once scan-image passes | `push` of a tag or to the default branch; `pull_request` with `push: false` | `contents: read`, `packages: write`, `attestations: write`, `id-token: write` | `image`, `tags`, `context`, `file`, `platforms`, `push`, `baseline`, `allowed-endpoints` |
+| [`release-rust.yml`](.github/workflows/release-rust.yml): releases Rust binaries the caller's `just` recipe builds: archives, SBOMs, cosign signatures, SLSA provenance | `push` of a `v*` tag; `pull_request` with `publish: false` | `contents: write`, `attestations: write`, `id-token: write` | `binaries`, `targets`, `recipe`, `out-dir`, `working-directory`, `submodules`, `publish`, `allowed-endpoints` |
+| [`rust-ci.yml`](.github/workflows/rust-ci.yml): the caller's `just` recipes: check, line coverage (uploaded to code coverage), MSRV, musl builds; one `Required` status | `pull_request`, `push` to the default branch | `contents: read`, `code-quality: write` | `check-recipe`, `tools`, `coverage-recipe`, `coverage-tools`, `upload-coverage`, `msrv-recipe`, `musl-recipe`, `musl-targets`, `working-directory`, `submodules`, `allowed-endpoints` |
 | [`renovate-config.yml`](.github/workflows/renovate-config.yml): `renovate-config-validator --strict` | `pull_request` | `contents: read` | `config-files` |
 | [`security-insights.yml`](.github/workflows/security-insights.yml): the Security Insights file against the v2.2.0 schema (`cue vet`) | `pull_request` | `contents: read` | `file` (default `security-insights.yml`) |
 
@@ -37,8 +37,10 @@ A called workflow gets at most the permissions of the calling job, so grant
 them there. Every job hardens its runner with `step-security/harden-runner`,
 except `renovate-config.yml`, which runs in a `container:` where the agent
 can't instrument steps. Each hardened job blocks egress to all
-but the endpoints it lists, except those running the caller's recipes
-(`rust-ci.yml`), which audit it. Trivy's version check and telemetry are off (setup-trivy), so its
+but the endpoints it lists, except those running the caller's code (the
+builds of `build-image.yml` and `release-rust.yml`, `rust-ci.yml`'s recipes),
+which audit it unless the caller lists that code's endpoints in
+`allowed-endpoints`. Trivy's version check and telemetry are off (setup-trivy), so its
 list holds the registries only.
 
 Repository-specific settings stay in the calling repository: `cchk.toml`,

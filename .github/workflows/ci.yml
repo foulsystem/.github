@@ -102,6 +102,11 @@ jobs:
       context: .github/testdata/build-image
       platforms: linux/amd64,linux/arm64
       push: ${{ github.event_name == 'push' }}
+      # The Dockerfile's base image.
+      allowed-endpoints: >
+        auth.docker.io:443
+        production.cloudfront.docker.com:443
+        registry-1.docker.io:443
 
   # Builds and packs only. The sign, attest and publish steps are skipped, but
   # their permissions must still be granted.
@@ -115,6 +120,11 @@ jobs:
       binaries: release-test
       working-directory: .github/testdata/release-rust
       publish: false
+      # The recipe's Rust image.
+      allowed-endpoints: >
+        auth.docker.io:443
+        production.cloudfront.docker.com:443
+        registry-1.docker.io:443
 
   security-insights:
     permissions:
@@ -133,6 +143,11 @@ jobs:
       tools: cargo-nextest@0.9.154
       coverage-tools: cargo-llvm-cov@0.9.4
       upload-coverage: false
+      # The musl recipe's Rust image.
+      allowed-endpoints: >
+        auth.docker.io:443
+        production.cloudfront.docker.com:443
+        registry-1.docker.io:443
 
   # scan-image installs Trivy with setup-trivy at `@main`, hence the separate
   # setup-trivy step. Egress: the setup downloads, Trivy's databases (see

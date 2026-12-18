@@ -30,8 +30,11 @@
 # `contents: read` and `packages: write`, plus `attestations: write` and
 # `id-token: write` to push.
 #
-# Egress: the build runs the caller's Dockerfile, whose endpoints can't be
-# listed, so its egress is audited, not blocked. The other jobs' is blocked:
+# Egress: the build runs the caller's Dockerfile, whose endpoints this
+# workflow can't list, so its egress is audited, unless the caller lists them
+# in `allowed-endpoints`. It is then blocked to them and the build's own:
+# GitHub, Docker Hub (QEMU and BuildKit images) and ghcr.io. The other jobs'
+# is always blocked:
 # ghcr.io, the setup downloads, the job's OIDC token, Sigstore's public
 # instance (public repositories) and GitHub's (private ones).
 
@@ -68,6 +71,10 @@ on:
         description: A tag of the image the new one replaces, e.g. `latest`. The gate then fails only on the findings it doesn't have. None gates every finding.
         type: string
         default: ""
+      allowed-endpoints:
+        description: The endpoints the build needs, space-separated, e.g. `registry-1.docker.io:443 *.example.com:443`. Set, it blocks the build's egress to all others but GitHub, Docker Hub and ghcr.io. Empty audits it.
+        type: string
+        default: ""
     outputs:
       image:
         description: The image's name, e.g. `ghcr.io/foulsystem/foulwaf`.
@@ -93,10 +100,22 @@ jobs:
       digest: ${{ steps.manifests.outputs.digest }}
       manifests: ${{ steps.manifests.outputs.manifests }}
     steps:
+      # Docker Hub's blobs come from its S3 bucket or CloudFront, and dockerd
+      # fetches Sigstore's TUF root.
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: ${{ inputs.allowed-endpoints != '' && 'block' || 'audit' }}
+          allowed-endpoints: >
+            auth.docker.io:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            ghcr.io:443
+            github.com:443
+            pkg-containers.githubusercontent.com:443
+            production.cloudfront.docker.com:443
+            registry-1.docker.io:443
+            tuf-repo-cdn.sigstore.dev:443
+            ${{ inputs.allowed-endpoints }}
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
