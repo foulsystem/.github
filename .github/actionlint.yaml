@@ -3,6 +3,13 @@
 
 # Repository variables the workflows read: actionlint reports any other
 # `vars.*` as a typo.
+# GitHub's Ubuntu 26.04 images are newer than actionlint's list of runner
+# labels.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm
+
 config-variables:
   - APP_ID
 
