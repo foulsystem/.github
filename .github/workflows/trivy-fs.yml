@@ -9,6 +9,9 @@
 #
 # Trivy reads `.trivyignore.yaml` from the repository root.
 #
+# A pull request is scanned and reported at its head commit, not at the merge
+# commit: see betterleaks.yml.
+#
 # The gate: with `fail`, the job fails on a High or Critical vulnerability with
 # a fixed version available, and on a failed High or Critical misconfiguration
 # check. A vulnerability without a fix is nothing a change can act on: it shows
@@ -55,6 +58,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       # Remote, not `./`: a local path would resolve in the caller's checkout.
@@ -93,6 +97,8 @@ jobs:
         with:
           sarif_file: ${{ env.TRIVY_OUT }}/fs.sarif
           category: trivy-fs
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
+          sha: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Upload configuration SARIF to code scanning
         if: >-
@@ -102,6 +108,8 @@ jobs:
         with:
           sarif_file: ${{ env.TRIVY_OUT }}/config.sarif
           category: trivy-config
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
+          sha: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Gate
         env:
