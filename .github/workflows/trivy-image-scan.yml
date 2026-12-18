@@ -6,9 +6,11 @@
 # finding: a new vulnerability shows up without any change of the
 # repository, scheduled runs are the way to see it.
 #
-# The images: the tags of the `packages` pushed in the last `max-age-days`
-# days, every platform of each. Older tags are no longer rebuilt: not worth
-# an alert. The packages are given, not listed: the API listing an owner's
+# The images: one tag per package, every platform of it: `latest` if pushed
+# in the last `max-age-days` days, else the newest tag pushed in them. Older
+# tags are no longer rebuilt: not worth an alert. One tag, so that code
+# scanning tracks a package's alerts across its tags (see the upload) and
+# closes the ones a newer tag fixed. The packages are given, not listed: the API listing an owner's
 # packages refuses GITHUB_TOKEN (HTTP 400). The calling repository needs
 # access to each package, which it has when its workflows pushed it.
 # The jobs need `contents: read` (ignore files, see the action),
@@ -27,7 +29,7 @@ on:
         type: string
         default: ""
       max-age-days:
-        description: Scan the tags pushed in the last this many days. Longer than the interval between the caller's rebuilds.
+        description: Scan a package's `latest` or newest tag pushed in the last this many days. Longer than the interval between the caller's rebuilds.
         type: number
         default: 8
 
@@ -57,7 +59,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
 
-      # One {image, platform} per line. sha256-* tags are cosign's
+      # One {package, image, platform} per line. sha256-* tags are cosign's
       # signatures and attestations, not images. The platforms: the
       # manifest list's, attestation manifests (unknown/unknown) excepted,
       # or the image's own.
@@ -80,17 +82,20 @@ jobs:
               echo "::error title=Invalid package name::$package" >&2
               exit 1
             fi
-            gh api --paginate "$api/packages/container/${package//\//%2F}/versions" \
-              --jq ".[] | select(.updated_at >= \"$since\") | .metadata.container.tags[] | select(startswith(\"sha256-\") | not)" |
-            while read -r tag; do
-              image="$registry/$package:$tag"
-              manifest="$(docker buildx imagetools inspect --raw "$image")"
-              if jq -e '.manifests' <<< "$manifest" > /dev/null; then
-                jq -r '.manifests[].platform | select(.os != "unknown") | [.os, .architecture, .variant // empty] | join("/")' <<< "$manifest"
-              else
-                docker buildx imagetools inspect --format '{{ json .Image }}' "$image" | jq -r '[.os, .architecture, .variant // empty] | join("/")'
-              fi | jq -cR --arg image "$image" '{image: $image, platform: .}'
-            done
+            tag="$(gh api --paginate "$api/packages/container/${package//\//%2F}/versions" \
+              --jq ".[] | select(.updated_at >= \"$since\") | {updated_at, tag: .metadata.container.tags[]} | select(.tag | startswith(\"sha256-\") | not)" |
+              jq -rs '(map(select(.tag == "latest")) + [max_by(.updated_at)])[0].tag // empty')"
+            if [[ -z "$tag" ]]; then
+              echo "::notice::$package: no tag pushed in the last $MAX_AGE_DAYS days" >&2
+              continue
+            fi
+            image="$registry/$package:$tag"
+            manifest="$(docker buildx imagetools inspect --raw "$image")"
+            if jq -e '.manifests' <<< "$manifest" > /dev/null; then
+              jq -r '.manifests[].platform | select(.os != "unknown") | [.os, .architecture, .variant // empty] | join("/")' <<< "$manifest"
+            else
+              docker buildx imagetools inspect --format '{{ json .Image }}' "$image" | jq -r '[.os, .architecture, .variant // empty] | join("/")'
+            fi | jq -cR --arg package "$package" --arg image "$image" '{package: $package, image: $image, platform: .}'
           done | jq -cs . > "$RUNNER_TEMP/images.json"
           jq . "$RUNNER_TEMP/images.json"
           echo "images=$(< "$RUNNER_TEMP/images.json")" >> "$GITHUB_OUTPUT"
@@ -144,10 +149,11 @@ jobs:
           platform: ${{ matrix.platform }}
           fail: false
 
-      # Code scanning tracks alerts per category: one per image and platform,
-      # so that fixed findings close.
+      # Code scanning tracks alerts per category: one per package and
+      # platform, not per tag, so that fixed findings close: a tag's category
+      # would no longer be uploaded once the tag is older than max-age-days.
       - name: Upload SARIF to code scanning
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ steps.scan.outputs.sarif }}
-          category: trivy-${{ matrix.image }}-${{ matrix.platform }}
+          category: trivy-${{ matrix.package }}-${{ matrix.platform }}
