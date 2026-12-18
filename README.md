@@ -1,5 +1,9 @@
 # foulsystem/.github
 
+[![CI](https://github.com/foulsystem/.github/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/foulsystem/.github/actions/workflows/ci.yml?query=branch%3Amain)
+[![Scheduled](https://github.com/foulsystem/.github/actions/workflows/scheduled.yml/badge.svg)](https://github.com/foulsystem/.github/actions/workflows/scheduled.yml)
+[![License](https://img.shields.io/github/license/foulsystem/.github)](LICENSE)
+
 The organization's special `.github` repository:
 
 - `profile/README.md`: the [organization profile](https://github.com/foulsystem).
