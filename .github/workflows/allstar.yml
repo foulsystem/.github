@@ -86,15 +86,14 @@ jobs:
     needs: scan
     permissions: {}
     steps:
+      # No endpoint: the artifact service (*.actions.githubusercontent.com,
+      # productionresultssa*.blob.core.windows.net) is always allowed by the
+      # agent. The action's "No outbound traffic rules" warning means no rule
+      # allowing any other.
       - name: Harden runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
-          # The artifact service. Its storage accounts,
-          # productionresultssa*.blob.core.windows.net, need no entry: the
-          # agent always allows them.
           egress-policy: block
-          allowed-endpoints: >
-            results-receiver.actions.githubusercontent.com:443
 
       - name: Download scan artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

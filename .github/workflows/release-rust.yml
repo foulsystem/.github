@@ -247,7 +247,6 @@ jobs:
         with:
           egress-policy: block
           allowed-endpoints: >
-            *.actions.githubusercontent.com:443
             *.sigstore.dev:443
             api.github.com:443
             fulcio.githubapp.com:443
@@ -355,7 +354,6 @@ jobs:
         with:
           egress-policy: block
           allowed-endpoints: >
-            *.actions.githubusercontent.com:443
             *.sigstore.dev:443
             api.github.com:443
             github.com:443
