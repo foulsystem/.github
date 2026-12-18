@@ -152,8 +152,8 @@ jobs:
 
   # scan-image installs Trivy with setup-trivy at `@main`, hence the separate
   # setup-trivy step. Egress: the setup downloads and their digests (GitHub
-  # API), Trivy's databases (see trivy-fs.yml) and Docker Hub for the scanned
-  # image.
+  # API), Trivy's databases (see trivy-fs.yml) and mirror.gcr.io for the
+  # scanned image: Docker Hub's, from Google's cache (Docker Hub's pull limits).
   actions:
     name: Composite actions
     runs-on: ubuntu-latest
@@ -167,14 +167,11 @@ jobs:
           egress-policy: block
           allowed-endpoints: >
             api.github.com:443
-            auth.docker.io:443
             ghcr.io:443
             github.com:443
-            index.docker.io:443
             mirror.gcr.io:443
             objects.githubusercontent.com:443
             pkg-containers.githubusercontent.com:443
-            production.cloudfront.docker.com:443
             release-assets.githubusercontent.com:443
 
       - name: Checkout
@@ -201,11 +198,11 @@ jobs:
           syft version
           cosign version
 
-      # The scan's endpoints: Docker Hub, already allowed for scan-image.
+      # The scan's endpoint: mirror.gcr.io, already allowed for scan-image.
       - name: Make an SBOM
         run: |
           syft scan --quiet --output spdx-json="$RUNNER_TEMP/sbom.spdx.json" \
-            registry:docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+            registry:mirror.gcr.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
           jq -e '.spdxVersion == "SPDX-2.3" and any(.packages[]; .name == "musl")' "$RUNNER_TEMP/sbom.spdx.json"
 
       - name: Convert a betterleaks report to SARIF
@@ -256,7 +253,7 @@ jobs:
       - name: Scan an image
         uses: ./.github/actions/scan-image
         with:
-          image: docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+          image: mirror.gcr.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
           platform: linux/amd64
           fail: false
 

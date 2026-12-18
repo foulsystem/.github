@@ -8,7 +8,8 @@
 #
 # Egress is blocked: zizmor-action installs zizmor from PyPI and zizmor's online
 # audits call the GitHub API. The runner pulls the actionlint image before
-# harden-runner starts.
+# harden-runner starts, from mirror.gcr.io, Google's cache of Docker Hub:
+# Docker Hub's pull limits, and the runner's pull can't be given a mirror.
 
 name: Workflow Linting
 
@@ -41,7 +42,7 @@ jobs:
           persist-credentials: false
 
       - name: Lint with actionlint
-        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        uses: docker://mirror.gcr.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
         with:
           args: -color
 
