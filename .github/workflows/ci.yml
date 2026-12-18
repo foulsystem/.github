@@ -230,3 +230,39 @@ jobs:
           image: docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
           platform: linux/amd64
           fail: false
+
+  # The ruleset's only required check: a new job needs no ruleset change, and
+  # a matrix job's names can't be listed there. `always()`, not
+  # `!cancelled()`: a skipped required check counts as passed, so a cancelled
+  # run must post a failure. No harden-runner: the job makes no request, and
+  # `block` without endpoints configures nothing.
+  required:
+    name: Required
+    if: ${{ always() }}
+    needs:
+      - lint
+      - commit-check
+      - betterleaks
+      - trivy-fs
+      - dependency-review
+      - trivy-image-scan
+      - renovate-config
+      - build-image
+      - release-rust
+      - security-insights
+      - rust-ci
+      - actions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every needed job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          failed="$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "::error::\(.key): \(.value.result)"' <<< "$NEEDS")"
+          if [[ -n "$failed" ]]; then
+            echo "$failed"
+            exit 1
+          fi
