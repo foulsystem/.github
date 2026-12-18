@@ -2,7 +2,7 @@
 
 # Installs the betterleaks release pinned below to /usr/local/bin, after
 # checking it against its immutable release's digest
-# (../download-release-asset.sh). Linux x64 runners only.
+# (../download-release-asset.sh). Linux x64 and arm64 runners.
 #
 # betterleaks 2 has no SARIF report: see the betterleaks-sarif action.
 
@@ -20,9 +20,14 @@ runs:
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
+        case "$RUNNER_ARCH" in
+          X64) arch=x64 ;;
+          ARM64) arch=arm64 ;;
+          *) echo "::error::unsupported runner architecture: $RUNNER_ARCH"; exit 1 ;;
+        esac
         # A private directory: the caller's steps share $RUNNER_TEMP.
         cd "$(mktemp -d -p "$RUNNER_TEMP")"
-        tarball="betterleaks_${BETTERLEAKS_VERSION}_linux_x64.tar.gz"
+        tarball="betterleaks_${BETTERLEAKS_VERSION}_linux_${arch}.tar.gz"
         "$GITHUB_ACTION_PATH/../download-release-asset.sh" betterleaks/betterleaks "v${BETTERLEAKS_VERSION}" "$tarball"
         tar -xzf "$tarball" betterleaks
         sudo install -m 0755 betterleaks /usr/local/bin/betterleaks
