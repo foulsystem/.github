@@ -51,7 +51,8 @@ publish) and `trivy-image-scan`'s scan job (no image here).
 - [ ] `LICENSE`.
 - [ ] Community health defaults (org-wide fallback): `SECURITY.md` only, to start. Reporting via GitHub private vulnerability reporting, 90-day coordinated disclosure ([OpenSSF guide](https://github.com/ossf/oss-vulnerability-guide)). Private vulnerability reporting is a per-repo setting (enabled on every repo by hand); org-wide, it needs a code security configuration attached to all repos and set as default for new ones.
 - [ ] `.github/actionlint.yaml` and `.github/zizmor.yml` for this repo itself.
-- [ ] `CODEOWNERS` — every change here reviewed by an owner.
+- ~~`CODEOWNERS`~~ — removed: the ruleset requires no review (single member),
+  so it only requested the owner's review on every PR, Renovate's included.
 
 ## Phase 2 — Reusable workflows (`.github/workflows/`, `on: workflow_call`)
 
@@ -179,4 +180,4 @@ the org's `.github` repo, directory `allstar/` (verified in source:
 6. Health files: `SECURITY.md` only, to start.
 7. Conventional commits: **commit-check-action** (cocogitto dropped — release tooling unused).
 8. Allstar: adopted, hosted in this repo (`allstar/` config dir + scheduled workflow), no `.allstar` repo.
-9. Added after review: `dependency-review.yml` and `scorecard.yml` reusable workflows; trivy-fs gate policy (fail on fixable Critical/High, `fail` input); trust-root ruleset + CODEOWNERS; caller zizmor exception for `@main` refs.
+9. Added after review: `dependency-review.yml` and `scorecard.yml` reusable workflows; trivy-fs gate policy (fail on fixable Critical/High, `fail` input); trust-root ruleset + CODEOWNERS (since removed, see Phase 1); caller zizmor exception for `@main` refs.
