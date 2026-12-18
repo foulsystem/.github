@@ -12,7 +12,9 @@ The organization's special `.github` repository:
   [Allstar](https://github.com/ossf/allstar) policies, in issue-only mode.
 
 Callers use `@main` on purpose: a change here applies everywhere at once, so
-every change to `main` goes through a reviewed pull request (`CODEOWNERS`).
+every change to `main` goes through a pull request whose `Required` check
+(`ci.yml`) passes. No approval is required: the organization has a single
+member, who can't approve their own pull requests.
 The shared Renovate preset keeps Renovate from pinning these references.
 
 ## Reusable workflows
