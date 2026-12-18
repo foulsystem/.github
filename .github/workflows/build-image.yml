@@ -12,16 +12,19 @@
 # The build runs in this workflow, so the provenance's signer is this
 # workflow, not the caller's: SLSA Build Level 3. Only the attestation and
 # signing jobs get the OIDC token, and they run no code of the caller's.
-# Verify with (an SBOM is a platform's: its manifest's digest, not the tag):
+# Any repository can call this workflow: verify that the signer is its
+# `main` and the repository OWNER/REPO, the caller (an SBOM is a platform's:
+# its manifest's digest, not the tag):
 #
-#   gh attestation verify oci://ghcr.io/OWNER/IMAGE:TAG --owner OWNER \
-#     --signer-workflow foulsystem/.github/.github/workflows/build-image.yml
-#   gh attestation verify oci://ghcr.io/OWNER/IMAGE@PLATFORM_DIGEST --owner OWNER \
+#   gh attestation verify oci://ghcr.io/OWNER/IMAGE:TAG --repo OWNER/REPO \
+#     --signer-workflow foulsystem/.github/.github/workflows/build-image.yml@refs/heads/main
+#   gh attestation verify oci://ghcr.io/OWNER/IMAGE@PLATFORM_DIGEST --repo OWNER/REPO \
 #     --predicate-type https://spdx.dev/Document/v2.3 \
-#     --signer-workflow foulsystem/.github/.github/workflows/build-image.yml
+#     --signer-workflow foulsystem/.github/.github/workflows/build-image.yml@refs/heads/main
 #   cosign verify ghcr.io/OWNER/IMAGE:TAG \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-#     --certificate-identity-regexp '^https://github\.com/foulsystem/\.github/\.github/workflows/build-image\.yml@'
+#     --certificate-identity https://github.com/foulsystem/.github/.github/workflows/build-image.yml@refs/heads/main \
+#     --certificate-github-workflow-repository OWNER/REPO
 #
 # Syft lists the packages it finds in the image. A Rust binary's crates only
 # when it is built with `cargo auditable build`, which embeds them.
