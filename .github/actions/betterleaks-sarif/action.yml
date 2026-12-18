@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-action.json
+
+# Converts a betterleaks JSON report to SARIF 2.1.0 for code scanning, with
+# sarif.jq: betterleaks 2 has no SARIF report of its own. jq comes with the
+# GitHub-hosted runners.
+
+name: betterleaks SARIF
+description: Convert a betterleaks JSON report to SARIF.
+
+inputs:
+  report:
+    description: The betterleaks JSON report (`--output`).
+    required: true
+  sarif:
+    description: The SARIF file to write.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Convert the report to SARIF
+      shell: bash
+      env:
+        REPORT: ${{ inputs.report }}
+        SARIF: ${{ inputs.sarif }}
+      run: jq -f "$GITHUB_ACTION_PATH/sarif.jq" "$REPORT" > "$SARIF"

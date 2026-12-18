@@ -256,6 +256,18 @@ use it.
 - uses: foulsystem/.github/.github/actions/setup-betterleaks@main
 ```
 
+[`betterleaks-sarif`](.github/actions/betterleaks-sarif/action.yml): converts
+a betterleaks JSON report (`--output`) to SARIF for code scanning, which
+betterleaks 2 no longer writes. Each alert gives the line to add to
+`.betterleaksignore`. `testdata/` holds a report and the SARIF expected from it.
+
+```yaml
+- uses: foulsystem/.github/.github/actions/betterleaks-sarif@main
+  with:
+    report: betterleaks.json
+    sarif: betterleaks.sarif
+```
+
 [`setup-trivy`](.github/actions/setup-trivy/action.yml): installs the pinned
 Trivy release, checksum-verified. `trivy-fs.yml` and `scan-image` use it.
 

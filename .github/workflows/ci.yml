@@ -117,6 +117,15 @@ jobs:
           betterleaks version
           trivy --version
 
+      - name: Convert a betterleaks report to SARIF
+        uses: ./.github/actions/betterleaks-sarif
+        with:
+          report: .github/actions/betterleaks-sarif/testdata/report.json
+          sarif: ${{ runner.temp }}/report.sarif
+
+      - name: Check the SARIF
+        run: diff -u <(jq -S . .github/actions/betterleaks-sarif/testdata/report.sarif) <(jq -S . "$RUNNER_TEMP/report.sarif")
+
       # Report only: a vulnerability published upstream must not fail this
       # repository's pull requests.
       - name: Scan an image

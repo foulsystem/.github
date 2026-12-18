@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "betterleaks",
+          "informationUri": "https://github.com/betterleaks/betterleaks",
+          "semanticVersion": "2.0.3",
+          "rules": [
+            {
+              "id": "generic-api-key",
+              "shortDescription": {
+                "text": "generic-api-key"
+              },
+              "fullDescription": {
+                "text": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "secret"
+                ]
+              }
+            },
+            {
+              "id": "pkcs12-file",
+              "shortDescription": {
+                "text": "pkcs12-file"
+              },
+              "fullDescription": {
+                "text": "Found a PKCS #12 file, which commonly contain bundled private keys."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "secret"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "generic-api-key",
+          "level": "error",
+          "message": {
+            "text": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations. Commit 1111111111111111111111111111111111111111. To ignore it, add `0000000000000000000000000000000000000000000000000000000000000001` to `.betterleaksignore`."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "conf/app.env"
+                },
+                "region": {
+                  "startLine": 3,
+                  "startColumn": 9,
+                  "endLine": 3,
+                  "endColumn": 56
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "betterleaks/v1": "0000000000000000000000000000000000000000000000000000000000000001:conf/app.env:1111111111111111111111111111111111111111"
+          },
+          "properties": {
+            "confidence": "medium"
+          }
+        },
+        {
+          "ruleId": "generic-api-key",
+          "level": "error",
+          "message": {
+            "text": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations. At https://github.com/example/repo/issues/1. To ignore it, add `0000000000000000000000000000000000000000000000000000000000000002` to `.betterleaksignore`."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "https://github.com/example/repo/issues/1"
+                },
+                "region": {
+                  "startLine": 2,
+                  "endLine": 2
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "betterleaks/v1": "0000000000000000000000000000000000000000000000000000000000000002:https://github.com/example/repo/issues/1:"
+          },
+          "properties": {
+            "confidence": "high"
+          }
+        },
+        {
+          "ruleId": "pkcs12-file",
+          "level": "error",
+          "message": {
+            "text": "Found a PKCS #12 file, which commonly contain bundled private keys."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "certs/client.p12"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "betterleaks/v1": ":certs/client.p12:"
+          },
+          "properties": {
+            "confidence": ""
+          }
+        }
+      ]
+    }
+  ]
+}

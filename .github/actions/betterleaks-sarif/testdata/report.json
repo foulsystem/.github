@@ -1,0 +1,61 @@
+{
+  "schema_version": "1",
+  "findings": [
+    {
+      "rule_id": "generic-api-key",
+      "description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+      "confidence": "medium",
+      "match": {
+        "full": "REDACTED",
+        "value": "REDACTED",
+        "fingerprint": "0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "attributes": {
+        "git.sha": "1111111111111111111111111111111111111111",
+        "resource": "git.patch_content"
+      },
+      "location": {
+        "path": "conf/app.env",
+        "start_line": 3,
+        "end_line": 3,
+        "start_column": 9,
+        "end_column": 55
+      }
+    },
+    {
+      "rule_id": "generic-api-key",
+      "description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+      "confidence": "high",
+      "match": {
+        "full": "REDACTED",
+        "value": "REDACTED",
+        "fingerprint": "0000000000000000000000000000000000000000000000000000000000000002"
+      },
+      "attributes": {
+        "resource": "issue",
+        "url": "https://github.com/example/repo/issues/1"
+      },
+      "location": {
+        "start_line": 2,
+        "end_line": 2
+      }
+    },
+    {
+      "rule_id": "pkcs12-file",
+      "description": "Found a PKCS #12 file, which commonly contain bundled private keys.",
+      "confidence": "",
+      "match": {
+        "full": "Found a PKCS #12 file",
+        "value": ""
+      },
+      "location": {
+        "path": "./certs/client.p12"
+      }
+    }
+  ],
+  "scan": {
+    "state": "complete",
+    "betterleaks_version": "2.0.3",
+    "num_findings": 3
+  }
+}
