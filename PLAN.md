@@ -15,15 +15,18 @@ optional polish.
 
 ## Status
 
-Phases 1–5 and the repo-local parts of Phase 7 are implemented (PR #1).
-Done in settings: dependency graph, rebase merge only (no squash, no merge
-commit; the commit check guards every commit that lands on `main`).
-Still manual, via org/repo settings: the `main` ruleset, the Allstar GitHub
-App + `prod` environment (`APP_ID`, `PRIVATE_KEY`), the Renovate app install,
-and the Phase 6 rollout to other repos.
+Phases 1–5 and 7 are implemented. The repository settings and the `main`
+ruleset are managed in foulsystem/meta (OpenTofu, `repos.tf`, `rulesets.tf`):
+rebase merge only (no squash, no merge commit; the commit check guards every
+commit that lands on `main`), every change through a pull request whose
+`Required` check passes, no approval. The Allstar and Renovate apps are
+installed on the org, the `prod` environment holds `APP_ID` and `PRIVATE_KEY`.
+Still open: the Phase 6 rollout (no other repo calls these workflows or
+extends the preset yet).
 
 Every harden-runner blocks egress, to the endpoints the first runs on `main`
-reported. Not observed yet, so to check on their first run: Scorecard's
+reported, except in the jobs running the caller's code: they audit it unless
+the caller passes `allowed-endpoints`. Not observed yet, so to check on their first run: Scorecard's
 publishing endpoints (Sigstore, api.scorecard.dev; this repository doesn't
 publish) and `trivy-image-scan`'s scan job (no image here).
 
@@ -36,7 +39,7 @@ publish) and `trivy-image-scan`'s scan job (no image here).
 | Secret scanning | **betterleaks** | Full-history scan, SARIF → code scanning. |
 | Image/vuln scanning | **trivy: scheduled image scan + `trivy fs`/`trivy config` on PRs** | SARIF → code scanning; scheduled image scan (new CVEs appear without a commit), fs/config scan catches lockfile CVEs and IaC misconfig at PR time. |
 | Dependencies | **Renovate hosted GitHub App + shared preset + config validator** | App runs org-wide, no per-repo cron workflow; one preset for the org; validator workflow catches broken configs in PRs. |
-| Runner hardening | **step-security/harden-runner as step 1 of every job** | `egress-policy: block` + `allowed-endpoints` where the endpoint set is known (lint, commit-check); `audit` first where it isn't (trivy DB, renovate), tighten after observing. |
+| Runner hardening | **step-security/harden-runner as step 1 of every job** | `egress-policy: block` + `allowed-endpoints`, the endpoints observed in `audit` first. Jobs running the caller's code (image build, Rust recipes) `audit`, unless the caller lists that code's endpoints in `allowed-endpoints`: then `block`. Container jobs (renovate-config) can't be hardened. |
 | Images | **`build-image.yml`: build in the reusable workflow, push to ghcr.io, `actions/attest` provenance + Syft SPDX SBOM per platform, cosign keyless signature, all pushed next to the image** | Built inside the reusable workflow, the provenance's signer is our workflow, not the caller's: SLSA Build L3. Standalone Syft rather than BuildKit's SBOM: one SBOM tool for images and binaries, attested like the provenance. cosign for admission controllers that verify signatures rather than GitHub attestations. Grype rejected: overlaps Trivy. |
 | Rust releases | **`release-rust.yml`: the caller's `just RECIPE TARGET` builds on a native runner per target; the workflow packs, makes a Syft SBOM, signs (cosign keyless), attests (SLSA provenance + SBOM) and publishes the GitHub Release** | The caller's recipe is already its CI build (foulwaf's `just musl`: Alpine container, mold, static-PIE checks), so releases ship what CI tested. The build runs in the reusable workflow: SLSA Build L3. cargo-auditable is the recipe's: the SBOM lists the crates it embeds, and the workflow fails without any. Targets: x86_64/aarch64 Linux musl (static, checked), aarch64 macOS. |
 | Security Insights | **`security-insights.yml` (spec v2.2.0) + `cue vet` against the official CUE schema** | The validation the spec documents and runs in its own CI. Schema fetched at the v2.2.0 tag's commit, SHA-256-checked; CUE binary pinned (Renovate), checked against the digest of its immutable GitHub release (no checksums file). Rejected: revanite-io/security-insights-action (latest CUE via a Node 20 action, schema fetched by tag unchecked, input interpolated in scripts), ossf/si-tooling (Go library, no binary). File named as in spec v2 (`security-insights.yml`, root or `.github/`), not v1's `SECURITY-INSIGHTS.yml`. |
@@ -46,11 +49,11 @@ publish) and `trivy-image-scan`'s scan job (no image here).
 
 ## Phase 1 — Repository skeleton
 
-- [ ] `profile/README.md` — org profile (move/adapt current root `README.md` content).
-- [ ] Root `README.md` — document the reusable workflows: table of workflow / trigger / required job permissions / inputs, plus caller snippets (spnngl-style).
-- [ ] `LICENSE`.
-- [ ] Community health defaults (org-wide fallback): `SECURITY.md` only, to start. Reporting via GitHub private vulnerability reporting, 90-day coordinated disclosure ([OpenSSF guide](https://github.com/ossf/oss-vulnerability-guide)). Private vulnerability reporting is a per-repo setting (enabled on every repo by hand); org-wide, it needs a code security configuration attached to all repos and set as default for new ones.
-- [ ] `.github/actionlint.yaml` and `.github/zizmor.yml` for this repo itself.
+- [x] `profile/README.md` — org profile (move/adapt current root `README.md` content).
+- [x] Root `README.md` — document the reusable workflows: table of workflow / trigger / required job permissions / inputs, plus caller snippets (spnngl-style).
+- [x] `LICENSE`.
+- [x] Community health defaults (org-wide fallback): `SECURITY.md` only, to start. Reporting via GitHub private vulnerability reporting, 90-day coordinated disclosure ([OpenSSF guide](https://github.com/ossf/oss-vulnerability-guide)). Private vulnerability reporting is a per-repo setting, enabled by the org's code security configuration (hand-managed, see foulsystem/meta `repos.tf`), attached to all repos and the default for new ones.
+- [x] `.github/actionlint.yaml` and `.github/zizmor.yml` for this repo itself.
 - ~~`CODEOWNERS`~~ — removed: the ruleset requires no review (single member),
   so it only requested the owner's review on every PR, Renovate's included.
 
@@ -59,53 +62,53 @@ publish) and `trivy-image-scan`'s scan job (no image here).
 All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
 `timeout-minutes`, harden-runner first step, every action SHA-pinned.
 
-- [ ] `commit-check.yml`
+- [x] `commit-check.yml`
   - [commit-check-action](https://github.com/commit-check/commit-check-action) (SHA-pinned) on every commit of the PR; caller's `cchk.toml` respected if present.
   - Inputs: pass-through toggles (message, branch, PR title — defaults on).
   - Permissions: `contents: read`, `pull-requests: read` (plus `write` only if PR-comment feedback is enabled). Harden-runner: `block` (Python action — allow PyPI endpoints if it installs at runtime).
-- [ ] `lint-workflows.yml`
+- [x] `lint-workflows.yml`
   - actionlint (pinned docker image by digest) + zizmor (pinned), reading caller's `.github/actionlint.yaml` / `.github/zizmor.yml`.
   - Permissions: `contents: read`. Harden-runner: `block`.
-- [ ] `betterleaks.yml`
+- [x] `betterleaks.yml`
   - Full-history secret scan on PRs (`fetch-depth: 0`), JSON report → SARIF (`betterleaks-sarif`) → code scanning. betterleaks 2: config and ignore file passed explicitly (no auto-discovery), ignore entries are SHA-256 fingerprints, no scan timeout (the job's `timeout-minutes` bounds it). Scan PR head commit (not the synthetic merge commit). Caller config: `.betterleaks.toml`, `.betterleaksignore`. Fork PRs: scan still fails the job, upload skipped (read-only token).
   - Input: `confidence` (default `medium`).
   - Permissions: `contents: read`, `security-events: write`. Harden-runner: `block`.
-- [ ] `betterleaks-github.yml`
+- [x] `betterleaks-github.yml`
   - Scheduled scan of the caller's PRs, issues and their comments for secrets (`--exclude=repos`: the history is `betterleaks.yml`'s); SARIF upload.
   - Input: `confidence` (default `medium`).
   - Permissions: `contents: read`, `issues: read`, `pull-requests: read`, `security-events: write`. Harden-runner: `block`.
-- [ ] `trivy-image-scan.yml`
+- [x] `trivy-image-scan.yml`
   - Scheduled scan of the caller's ghcr.io images; SARIF upload; report-only (no fail — new CVEs arrive without commits).
   - Inputs: `packages` (whitespace-separated), `max-age-days`.
-  - Permissions: `contents: read`, `packages: read`, `security-events: write`. Harden-runner: `audit` initially (trivy DB endpoints), then `block`.
-- [ ] `trivy-fs.yml`
+  - Permissions: `contents: read`, `packages: read`, `security-events: write`. Harden-runner: `block`.
+- [x] `trivy-fs.yml`
   - `trivy fs` + `trivy config` on the caller's checkout for PRs (lockfile CVEs, IaC misconfig); SARIF upload; ignore file `.trivyignore.yaml`.
   - Gate policy: fails on Critical/High with a fix available; everything else report-only via SARIF. Input `fail` (default `true`) to turn the gate off.
-  - Permissions: `contents: read`, `security-events: write`. Harden-runner: `audit` initially (trivy DB endpoints), then `block`.
-- [ ] `dependency-review.yml`
+  - Permissions: `contents: read`, `security-events: write`. Harden-runner: `block`.
+- [x] `dependency-review.yml`
   - GitHub native [dependency-review-action](https://github.com/actions/dependency-review-action) on PRs: blocks newly introduced vulnerable dependencies. Free on public repos (private needs GHAS).
   - Permissions: `contents: read`. Harden-runner: `block`.
-- [ ] `scorecard.yml`
+- [x] `scorecard.yml`
   - Scheduled [OpenSSF Scorecard](https://github.com/ossf/scorecard-action) run, SARIF upload. Pairs with Allstar (same project family: Allstar enforces, Scorecard measures).
-  - Permissions: `contents: read`, `security-events: write`, `id-token: write` (publish). Harden-runner: `audit`, then `block`.
-- [ ] `build-image.yml`
+  - Permissions: `contents: read`, `security-events: write`, `id-token: write` (publish). Harden-runner: `block`.
+- [x] `build-image.yml`
   - Build (Buildx, QEMU for foreign platforms, no cache: a PR-writable cache would poison releases) and push to `ghcr.io/OWNER/IMAGE` by digest, untagged; then, in jobs that run no caller code, SLSA provenance attestation, cosign keyless signature, and per-platform Syft SPDX SBOM attestations, pushed to the registry, and a per-platform scan-image gate (Critical with a fix, not in `baseline`); tags last, once all passed, so a tag never points at an unsigned or failing image.
-  - Inputs: `image`, `tags`, `context`, `file`, `platforms`, `push` (`false` on PRs: build only), `baseline`.
-  - Permissions: `contents: read`, `packages: write`, `attestations: write`, `id-token: write`. Harden-runner: `audit` for the build (caller's Dockerfile), `block` for the others.
-- [ ] `release-rust.yml`
+  - Inputs: `image`, `tags`, `context`, `file`, `platforms`, `push` (`false` on PRs: build only), `baseline`, `allowed-endpoints`.
+  - Permissions: `contents: read`, `packages: write`, `attestations: write`, `id-token: write`. Harden-runner: for the build (caller's Dockerfile), `audit`, or `block` if the caller passes `allowed-endpoints`; `block` for the others.
+- [x] `release-rust.yml`
   - `v*` tag → build matrix (caller's `just` recipe, runner of the target's architecture, no write access, no OIDC token) → package matrix (static check, reproducible `REPO-TAG-TARGET.tar.gz` with LICENSE/NOTICE/README, Syft SPDX SBOM, cosign bundle, `actions/attest` provenance + SBOM) → publish (`SHA256SUMS`, `gh release create --generate-notes`).
-  - Inputs: `binaries`, `targets`, `recipe` (`musl`), `out-dir` (`target/musl/{target}`), `working-directory`, `submodules`, `publish` (`false` on PRs: build and pack only).
-  - Permissions: `contents: write`, `attestations: write`, `id-token: write`. Harden-runner: `audit` for the build (caller's recipe; not on macOS), `block` for the others.
-- [ ] `rust-ci.yml`
+  - Inputs: `binaries`, `targets`, `recipe` (`musl`), `out-dir` (`target/musl/{target}`), `working-directory`, `submodules`, `publish` (`false` on PRs: build and pack only), `allowed-endpoints`.
+  - Permissions: `contents: write`, `attestations: write`, `id-token: write`. Harden-runner: for the build (caller's recipe; not on macOS), `audit`, or `block` if the caller passes `allowed-endpoints`; `block` for the others.
+- [x] `rust-ci.yml`
   - Jobs: check (`just check`), coverage (`just cov --cobertura --output-path FILE` on the PR head, separate upload job with `actions/upload-code-coverage`), msrv (`just msrv`), musl matrix (`just musl TARGET`, native runner per architecture), `required` (every job succeeded or was skipped). An empty recipe input skips its job.
-  - Inputs: `check-recipe`, `tools`, `coverage-recipe`, `coverage-tools`, `upload-coverage`, `msrv-recipe`, `musl-recipe`, `musl-targets`, `working-directory`, `submodules`.
-  - Permissions: `contents: read`, `code-quality: write` (the upload job only). Harden-runner: `audit` for the jobs running the caller's recipes, `block` for the others.
+  - Inputs: `check-recipe`, `tools`, `coverage-recipe`, `coverage-tools`, `upload-coverage`, `msrv-recipe`, `musl-recipe`, `musl-targets`, `working-directory`, `submodules`, `allowed-endpoints`.
+  - Permissions: `contents: read`, `code-quality: write` (the upload job only). Harden-runner: for the jobs running the caller's recipes, `audit`, or `block` if the caller passes `allowed-endpoints`; `block` for the others.
   - Later, scheduled rather than in the required check (a new finding must not fail an unrelated pull request): fuzzing, mutation testing (cargo-mutants), Kani proofs, `cargo deny check advisories`.
-- [ ] `renovate-config.yml`
+- [x] `renovate-config.yml`
   - `renovate-config-validator --strict` in the pinned renovate container (by digest).
   - Input: `config-files` (empty = auto-discover).
   - Permissions: `contents: read`. Harden-runner: not applicable inside container jobs — document this limitation instead.
-- [ ] `security-insights.yml`
+- [x] `security-insights.yml`
   - `cue vet` of the caller's [OpenSSF Security Insights](https://github.com/ossf/security-insights) file against the v2.2.0 CUE schema (SHA-256-checked); CUE binary pinned, digest-checked. This repo's own `security-insights.yml` dogfoods it.
   - Input: `file` (default `security-insights.yml`).
   - Permissions: `contents: read`. Harden-runner: `block`.
@@ -115,36 +118,37 @@ All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
 Only if a step sequence is reused by several workflows; otherwise skip (less
 code > more code):
 
-- [ ] `setup-betterleaks/` — install pinned, checksum-verified betterleaks binary.
-- [ ] `betterleaks-sarif/` — betterleaks 2 JSON report → SARIF 2.1.0 (jq): betterleaks 2 dropped its SARIF reporter. Chosen over `dortort/betterleaks-action` (SARIF converter built in): that action downloads betterleaks without checksum verification, adds a third-party Node action, and has no `github` scan mode.
-- [ ] `setup-syft/`, `setup-cosign/` — install pinned, checksum-verified Syft and cosign binaries (`build-image.yml`). Rather than `anchore/sbom-action` (downloads Syft unverified) and `sigstore/cosign-installer`: same pattern as the other setup actions.
-- [ ] `scan-image/` — trivy single-image scan with SARIF output, ignore file `.trivyignore.yaml`, optional `fail:` input and `baseline:` image for PR comparison.
+- [x] `setup-betterleaks/` — install pinned, checksum-verified betterleaks binary.
+- [x] `betterleaks-sarif/` — betterleaks 2 JSON report → SARIF 2.1.0 (jq): betterleaks 2 dropped its SARIF reporter. Chosen over `dortort/betterleaks-action` (SARIF converter built in): that action downloads betterleaks without checksum verification, adds a third-party Node action, and has no `github` scan mode.
+- [x] `setup-syft/`, `setup-cosign/` — install pinned, checksum-verified Syft and cosign binaries (`build-image.yml`). Rather than `anchore/sbom-action` (downloads Syft unverified) and `sigstore/cosign-installer`: same pattern as the other setup actions.
+- [x] `scan-image/` — trivy single-image scan with SARIF output, ignore file `.trivyignore.yaml`, optional `fail:` input and `baseline:` image for PR comparison.
 
 Note: actions referenced by the reusable workflows at `@main` only take
-effect once merged — CI tests the `main` version (document like spnngl does).
+effect once merged — the reusable workflows CI runs use the `main` version;
+ci.yml's `actions` job runs the PR's version (local path).
 
 ## Phase 4 — Renovate preset
 
-- [ ] `renovate.default.json5` (not `default.json`, so callers must name it explicitly — avoids accidental bare `github>foulsystem/.github` pickup):
+- [x] `renovate.default.json5` (not `default.json`, so callers must name it explicitly — avoids accidental bare `github>foulsystem/.github` pickup):
   - `config:best-practices`, semantic commits, `dependencies` label.
-  - Automerge: non-major updates under `.github/`; patch, digest and pin updates of any dependency from 1.0.0 on.
+  - Automerge: non-major updates under `.github/` (Actions, images, tool versions); patch, digest and pin updates of any dependency from 1.0.0 on.
   - Regex managers for `# renovate: datasource=... depName=...` version comments in workflows/actions.
   - **Exclusion rule so `foulsystem/.github/...@main` refs are never pinned.**
-- [ ] Caller snippet in README:
+- [x] Caller snippet in README:
   ```json5
   { extends: ["github>foulsystem/.github:renovate.default.json5"] }
   ```
 
 ## Phase 5 — Dogfooding CI for this repo
 
-- [ ] `ci.yml` (`pull_request` → main): calls the reusable workflows via **local paths** (`uses: ./.github/workflows/lint-workflows.yml`) so a PR tests its own version; `concurrency` cancel-in-progress; `permissions: {}` top-level.
-- [ ] `scheduled.yml`: daily cron → betterleaks-github (and image scan if this repo ever publishes images).
-- [ ] Ruleset on `main` (trust-root hardening, manual via org settings): PRs only (no direct pushes), required check = `Required`, ci.yml's job that needs every other one; no force-push. Caveat: with a single org owner, ≥1 required review would block every merge (one can't approve one's own PR) — `allstar/branch_protection.yaml` sets `requireApproval: false` for the same reason; require reviews once a second member joins.
+- [x] `ci.yml` (`pull_request` → main): calls the reusable workflows via **local paths** (`uses: ./.github/workflows/lint-workflows.yml`) so a PR tests its own version; `concurrency` cancel-in-progress; `permissions: {}` top-level.
+- [x] `scheduled.yml`: daily cron → betterleaks-github (and image scan if this repo ever publishes images).
+- [x] Ruleset on `main` (trust-root hardening, in foulsystem/meta `rulesets.tf`): PRs only (no direct pushes), required check = `Required` (not strict), ci.yml's job that needs every other one; no force-push, no bypass. Caveat: with a single org owner, ≥1 required review would block every merge (one can't approve one's own PR) — `allstar/branch_protection.yaml` sets `requireApproval: false` for the same reason; require reviews once a second member joins.
 
 ## Phase 6 — Rollout to other repos
 
-- [ ] Caller templates in README (copy-paste blocks per workflow, with the permissions each job must grant — a called workflow gets at most the caller job's permissions).
-- [ ] Documented caller `zizmor.yml` exception for the deliberately unpinned `foulsystem/.github/...@main` refs — without it every adopting repo fails its own `lint-workflows` run (`unpinned-uses` finding).
+- [x] Caller templates in README (copy-paste blocks per workflow, with the permissions each job must grant — a called workflow gets at most the caller job's permissions).
+- [x] Documented caller `zizmor.yml` exception for the deliberately unpinned `foulsystem/.github/...@main` refs — without it every adopting repo fails its own `lint-workflows` run (`unpinned-uses` finding).
 - [ ] Optionally `workflow-templates/` (org workflow templates with `*.properties.json`) so new repos get a pre-filled "Security"/"CI" starter from the Actions tab.
 - [ ] Enable the hosted Renovate GitHub App on the org, repos extend the shared preset.
 
@@ -159,11 +163,11 @@ No extra control repo: when no `.allstar` repo exists, Allstar falls back to
 the org's `.github` repo, directory `allstar/` (verified in source:
 `pkg/config/location.go:82-117`, `pkg/config/operator/operator.go:55-60`).
 
-- [ ] Create our own GitHub App for Allstar (App ID + private key).
-- [ ] `allstar/allstar.yaml` (org config) + per-policy configs in `allstar/` of this repo.
-- [ ] Scheduled workflow in this repo from [allstar.yml](https://github.com/ossf/allstar/blob/main/.github/workflows/allstar.yml), container image digest-pinned.
-- [ ] `prod` deployment environment on this repo: `APP_ID` variable, `PRIVATE_KEY` secret, restricted to `main`, no admin bypass. (Environment protection rules need a public repo or a paid plan — public, see above.)
-- [ ] Start in issue-only mode; enable auto-fix per policy once trusted.
+- [x] Create our own GitHub App for Allstar (App ID + private key).
+- [x] `allstar/allstar.yaml` (org config) + per-policy configs in `allstar/` of this repo.
+- [x] Scheduled workflow in this repo from [allstar.yml](https://github.com/ossf/allstar/blob/main/.github/workflows/allstar.yml), container image digest-pinned.
+- [x] `prod` deployment environment on this repo: `APP_ID` variable, `PRIVATE_KEY` secret, restricted to `main`. Admin bypass kept on purpose. (Environment protection rules need a public repo or a paid plan — public, see above.)
+- [x] Start in issue-only mode; enable auto-fix per policy once trusted.
 
 ## Evaluated, not adopted
 
