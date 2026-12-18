@@ -48,6 +48,11 @@
             "description": "Shared workflows and actions of foulsystem/.github are called at @main on purpose: never pin them to a digest.",
             "matchDepNames": ["foulsystem/.github"],
             "enabled": false
+        },
+        {
+            "description": "zizmor-action's `version: latest` is the zizmor of the action's hash-pinned lock, so the action's digest pins it. Renovate reads it as a ghcr.io image and fails to pin `latest`; an exact version newer than the action's lock fails with \"Unknown version\".",
+            "matchDepNames": ["ghcr.io/zizmorcore/zizmor"],
+            "enabled": false
         }
     ]
 }
