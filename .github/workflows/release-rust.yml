@@ -86,6 +86,8 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       version: ${{ steps.plan.outputs.version }}
     steps:
+      # No endpoint: blocks all egress but the runner's own. The action's
+      # "No outbound traffic rules" warning means no rule allowing any.
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
