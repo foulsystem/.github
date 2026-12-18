@@ -36,6 +36,12 @@
             "automerge": true
         },
         {
+            "description": "Any dependency: automerge patch, digest and pin updates once CI is green, from 1.0.0 on: before 1.0.0 a patch may break. A current value that isn't a version (`latest`, a branch) doesn't match.",
+            "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest"],
+            "matchCurrentVersion": "/^v?[1-9]/",
+            "automerge": true
+        },
+        {
             "description": "A hijacked tag (tj-actions/changed-files) or crate is usually caught within days: wait before proposing an Action, a GitHub-released tool, a crate or an image. Docker Hub is the only registry with release timestamps, hence optional: images elsewhere update at once.",
             "matchDatasources": ["github-tags", "github-releases", "crate", "docker"],
             "minimumReleaseAge": "3 days"
