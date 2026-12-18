@@ -85,8 +85,9 @@ jobs:
     with:
       config-files: renovate.json5 renovate.default.json5
 
-  # Builds only, for two platforms. The attest and sign jobs are skipped, but
-  # their permissions must still be granted.
+  # Two platforms. Pull requests build only: the push jobs are skipped, but
+  # their permissions must still be granted. `main` pushes the test package,
+  # so attest, sign, SBOM, scan and tag run before a caller's release does.
   build-image:
     permissions:
       attestations: write
@@ -96,9 +97,11 @@ jobs:
     uses: ./.github/workflows/build-image.yml
     with:
       image: build-image-test
+      tags: latest
+      baseline: latest
       context: .github/testdata/build-image
       platforms: linux/amd64,linux/arm64
-      push: false
+      push: ${{ github.event_name == 'push' }}
 
   # Builds and packs only. The sign, attest and publish steps are skipped, but
   # their permissions must still be granted.
