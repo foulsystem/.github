@@ -17,8 +17,8 @@
         // A compromised release is usually caught and pulled within days,
         // and the preset automerges these updates.
         {
-            "description": "Tools installed by the setup actions: only releases a week old.",
-            "matchDepNames": ["aquasecurity/trivy", "betterleaks/betterleaks", "anchore/syft", "sigstore/cosign"],
+            "description": "Tools installed by the setup actions and workflows: only releases a week old.",
+            "matchDepNames": ["aquasecurity/trivy", "betterleaks/betterleaks", "anchore/syft", "sigstore/cosign", "cue-lang/cue"],
             "minimumReleaseAge": "7 days"
         },
         // Renovate updates itself A LOT, keep some stability by updating once a week.

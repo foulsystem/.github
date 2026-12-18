@@ -1,0 +1,112 @@
+# OpenSSF Security Insights (https://github.com/ossf/security-insights) of this
+# repository. CI validates it against the schema (security-insights.yml
+# workflow). Update `last-updated` with any change, `last-reviewed` with every
+# review, even one changing nothing.
+
+header:
+  schema-version: 2.2.0
+  last-updated: "2026-12-18"
+  last-reviewed: "2026-12-18"
+  url: https://raw.githubusercontent.com/foulsystem/.github/main/security-insights.yml
+
+project:
+  name: foulsystem/.github
+  administrators:
+    - name: Lola Delannoy
+      social: https://github.com/spnngl
+      primary: true
+  repositories:
+    - name: .github
+      url: https://github.com/foulsystem/.github
+      comment: |
+        The organization's special repository: profile, default security
+        policy, and the reusable workflows, composite actions and Renovate
+        preset every foulsystem repository calls at `@main`.
+  vulnerability-reporting:
+    reports-accepted: true
+    bug-bounty-available: false
+    policy: https://github.com/foulsystem/.github/blob/main/SECURITY.md
+    comment: |
+      Report privately through GitHub's private vulnerability reporting:
+      https://github.com/foulsystem/.github/security/advisories/new
+  documentation:
+    detailed-guide: https://github.com/foulsystem/.github/blob/main/README.md
+
+repository:
+  status: active
+  url: https://github.com/foulsystem/.github
+  accepts-change-request: true
+  # Renovate.
+  accepts-automated-change-request: true
+  core-team:
+    - name: Lola Delannoy
+      social: https://github.com/spnngl
+      primary: true
+  license:
+    url: https://github.com/foulsystem/.github/blob/main/LICENSE
+    expression: MIT
+  documentation:
+    security-policy: https://github.com/foulsystem/.github/blob/main/SECURITY.md
+  security:
+    assessments:
+      self:
+        comment: No self-assessment yet.
+    # The repository's own runs of its reusable workflows: ci.yml on pull
+    # requests and `main`, scheduled.yml and allstar.yml daily. No release.
+    tools:
+      - name: actionlint
+        type: other
+        comment: Workflow linter (lint-workflows.yml).
+        rulesets: [default]
+        integration: { adhoc: false, ci: true, release: false }
+        results: {}
+      - name: zizmor
+        type: SAST
+        comment: Workflow security audits (lint-workflows.yml).
+        rulesets: [.github/zizmor.yml]
+        integration: { adhoc: false, ci: true, release: false }
+        results: {}
+      - name: betterleaks
+        type: secret
+        comment: |
+          Git history on pull requests and `main` (betterleaks.yml); pull
+          requests, issues and comments daily (betterleaks-github.yml).
+        rulesets: [default]
+        integration: { adhoc: true, ci: true, release: false }
+        results: {}
+      - name: Trivy
+        type: SCA
+        comment: Vulnerable dependencies and misconfigurations (trivy-fs.yml).
+        rulesets: [default]
+        integration: { adhoc: false, ci: true, release: false }
+        results: {}
+      - name: dependency-review-action
+        type: SCA
+        comment: Vulnerable dependencies a pull request adds (dependency-review.yml).
+        rulesets: [default]
+        integration: { adhoc: false, ci: true, release: false }
+        results: {}
+      - name: OpenSSF Scorecard
+        type: other
+        comment: Daily, results in code scanning, not published (scorecard.yml).
+        rulesets: [default]
+        integration: { adhoc: true, ci: false, release: false }
+        results: {}
+      - name: Allstar
+        type: other
+        comment: Organization policies, daily, issue-only mode (allstar.yml, allstar/).
+        rulesets: [allstar/]
+        integration: { adhoc: true, ci: false, release: false }
+        results: {}
+      - name: Renovate
+        type: other
+        comment: Dependency and pinned digest updates (renovate.json5).
+        rulesets: [renovate.json5]
+        integration: { adhoc: true, ci: false, release: false }
+        results: {}
+      - name: harden-runner
+        type: other
+        comment: Blocks every hardened job's egress but to the endpoints it lists.
+        rulesets: [default]
+        integration: { adhoc: true, ci: true, release: false }
+        results: {}

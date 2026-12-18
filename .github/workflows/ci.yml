@@ -105,6 +105,11 @@ jobs:
       working-directory: .github/testdata/release-rust
       publish: false
 
+  security-insights:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/security-insights.yml
+
   # scan-image installs Trivy with setup-trivy at `@main`, hence the separate
   # setup-trivy step. Egress: the setup downloads, Trivy's databases (see
   # trivy-fs.yml) and Docker Hub for the scanned image.

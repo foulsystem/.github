@@ -39,6 +39,7 @@ publish) and `trivy-image-scan`'s scan job (no image here).
 | Runner hardening | **step-security/harden-runner as step 1 of every job** | `egress-policy: block` + `allowed-endpoints` where the endpoint set is known (lint, commit-check); `audit` first where it isn't (trivy DB, renovate), tighten after observing. |
 | Images | **`build-image.yml`: build in the reusable workflow, push to ghcr.io, `actions/attest` provenance + Syft SPDX SBOM per platform, cosign keyless signature, all pushed next to the image** | Built inside the reusable workflow, the provenance's signer is our workflow, not the caller's: SLSA Build L3. Standalone Syft rather than BuildKit's SBOM: one SBOM tool for images and binaries, attested like the provenance. cosign for admission controllers that verify signatures rather than GitHub attestations. Grype rejected: overlaps Trivy. |
 | Rust releases | **`release-rust.yml`: the caller's `just RECIPE TARGET` builds on a native runner per target; the workflow packs, makes a Syft SBOM, signs (cosign keyless), attests (SLSA provenance + SBOM) and publishes the GitHub Release** | The caller's recipe is already its CI build (foulwaf's `just musl`: Alpine container, mold, static-PIE checks), so releases ship what CI tested. The build runs in the reusable workflow: SLSA Build L3. cargo-auditable is the recipe's: the SBOM lists the crates it embeds, and the workflow fails without any. Targets: x86_64/aarch64 Linux musl (static, checked), aarch64 macOS. |
+| Security Insights | **`security-insights.yml` (spec v2.2.0) + `cue vet` against the official CUE schema** | The validation the spec documents and runs in its own CI. Schema fetched at the v2.2.0 tag's commit, SHA-256-checked; CUE binary pinned (Renovate), checked against the digest of its immutable GitHub release (no checksums file). Rejected: revanite-io/security-insights-action (latest CUE via a Node 20 action, schema fetched by tag unchecked, input interpolated in scripts), ossf/si-tooling (Go library, no binary). File named as in spec v2 (`security-insights.yml`, root or `.github/`), not v1's `SECURITY-INSIGHTS.yml`. |
 | Pinning | **All third-party actions and tool versions pinned to SHA/digest** with `# renovate:` / version comments | Supply-chain safety; Renovate preset keeps them updated but must NOT pin our own `foulsystem/.github/...@main` references. |
 
 ## Phase 1 — Repository skeleton
@@ -96,6 +97,10 @@ All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
   - `renovate-config-validator --strict` in the pinned renovate container (by digest).
   - Input: `config-files` (empty = auto-discover).
   - Permissions: `contents: read`. Harden-runner: not applicable inside container jobs — document this limitation instead.
+- [ ] `security-insights.yml`
+  - `cue vet` of the caller's [OpenSSF Security Insights](https://github.com/ossf/security-insights) file against the v2.2.0 CUE schema (SHA-256-checked); CUE binary pinned, digest-checked. This repo's own `security-insights.yml` dogfoods it.
+  - Input: `file` (default `security-insights.yml`).
+  - Permissions: `contents: read`. Harden-runner: `block`.
 
 ## Phase 3 — Composite actions (`.github/actions/`)
 
