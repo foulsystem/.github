@@ -1,18 +1,21 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-action.json
 
 # Installs the Trivy release pinned below to /usr/local/bin, after checking it
-# against its immutable release's digest (../download-release-asset.sh).
-# Linux x64 and arm64 runners.
+# against the SHA-256 hashes pinned with it. Linux x64 and arm64 runners.
+#
+# Pinned hashes rather than ../download-release-asset.sh: aquasecurity's IP
+# allow list rejects the job token on the GitHub API, and the anonymous API
+# (60 requests an hour per IP address) is too flaky on shared runners.
 #
 # Turns off Trivy's version check and telemetry for the rest of the job: both
 # call check.trivy.dev, an endpoint the callers' blocked egress doesn't allow.
 #
-# A binary install rather than aquasecurity/trivy-action: one pin, one digest
+# A binary install rather than aquasecurity/trivy-action: one pin, one hash
 # check, and no third-party action (with its own nested actions) between the
 # workflow and the scanner.
 
 name: Setup Trivy
-description: Install a digest-verified Trivy release.
+description: Install a hash-verified Trivy release.
 
 runs:
   using: composite
@@ -20,20 +23,27 @@ runs:
     - name: Install Trivy
       shell: bash
       env:
+        # Renovate bumps the version but not the hashes: its pull request fails
+        # CI (so never automerges) until they're updated by hand from the
+        # release's digests, after checking it's immutable (`true`):
+        #   gh api repos/aquasecurity/trivy/releases/tags/vX.Y.Z --jq '.immutable,
+        #     (.assets[] | select(.name | test("Linux-(64bit|ARM64).tar.gz$")) | .name, .digest)'
         # renovate: datasource=github-releases depName=aquasecurity/trivy
         TRIVY_VERSION: "0.77.0"
-        GH_TOKEN: ${{ github.token }}
+        TRIVY_SHA256_X64: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+        TRIVY_SHA256_ARM64: fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
       run: |
         set -euo pipefail
         case "$RUNNER_ARCH" in
-          X64) arch=64bit ;;
-          ARM64) arch=ARM64 ;;
+          X64) arch=64bit sha256="$TRIVY_SHA256_X64" ;;
+          ARM64) arch=ARM64 sha256="$TRIVY_SHA256_ARM64" ;;
           *) echo "::error::unsupported runner architecture: $RUNNER_ARCH"; exit 1 ;;
         esac
         # A private directory: the caller's steps share $RUNNER_TEMP.
         cd "$(mktemp -d -p "$RUNNER_TEMP")"
         tarball="trivy_${TRIVY_VERSION}_Linux-${arch}.tar.gz"
-        "$GITHUB_ACTION_PATH/../download-release-asset.sh" aquasecurity/trivy "v${TRIVY_VERSION}" "$tarball"
+        curl -sSfL --proto '=https' --proto-redir '=https' -O "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${tarball}"
+        echo "${sha256}  ${tarball}" | sha256sum -c
         tar -xzf "$tarball" trivy
         sudo install -m 0755 trivy /usr/local/bin/trivy
         # Both: either alone still calls check.trivy.dev.

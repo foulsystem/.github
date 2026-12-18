@@ -407,8 +407,10 @@ Merge a new action in its own pull request before the workflow that uses it.
 
 The setup actions check each download against the SHA-256 digest GitHub
 computed for its asset, read from the API, and require an immutable release.
-A job using them with blocked egress allows `api.github.com`, `github.com`
-and `release-assets.githubusercontent.com`.
+Except setup-trivy, which pins the hashes (aquasecurity's IP allow list
+rejects the job token): a Trivy update fails CI until they're updated by hand,
+see the action. A job using them with blocked egress allows `api.github.com`,
+`github.com` and `release-assets.githubusercontent.com`.
 
 [`setup-betterleaks`](.github/actions/setup-betterleaks/action.yml): installs
 the pinned betterleaks release, digest-verified. Both betterleaks workflows
@@ -431,7 +433,7 @@ betterleaks 2 no longer writes. Each alert gives the line to add to
 ```
 
 [`setup-trivy`](.github/actions/setup-trivy/action.yml): installs the pinned
-Trivy release, digest-verified. `trivy-fs.yml` and `scan-image` use it.
+Trivy release, hash-verified. `trivy-fs.yml` and `scan-image` use it.
 
 ```yaml
 - uses: foulsystem/.github/.github/actions/setup-trivy@main
