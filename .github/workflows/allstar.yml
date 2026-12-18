@@ -59,9 +59,17 @@ jobs:
           KEY_SECRET: direct
           APP_ID: ${{ vars.APP_ID }}
           PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
+        # The image has no bash: `sh` is BusyBox's, which has pipefail, without
+        # which tee's status would hide Allstar's. The log is printed either way.
         run: |
-          /ko-app/allstar -once 2> "$ARTIFACT_DIR/allstar.log" | tee "$ARTIFACT_DIR/allstar.out"
-          test -s "$ARTIFACT_DIR/allstar.log" && echo "==== Errors ====" && cat "$ARTIFACT_DIR/allstar.log"
+          set -o pipefail
+          status=0
+          /ko-app/allstar -once 2> "$ARTIFACT_DIR/allstar.log" | tee "$ARTIFACT_DIR/allstar.out" || status=$?
+          if [ -s "$ARTIFACT_DIR/allstar.log" ]; then
+            echo "==== Errors ===="
+            cat "$ARTIFACT_DIR/allstar.log"
+          fi
+          exit "$status"
 
       - name: Archive Allstar Results
         if: always()
