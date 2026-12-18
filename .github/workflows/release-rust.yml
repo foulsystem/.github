@@ -192,6 +192,8 @@ jobs:
       # - mirror.gcr.io: Google's cache of Docker Hub, any repository it has.
       # - public.ecr.aws/docker: AWS' copy of the Docker official images
       #   (library/*) only, under its own path (override_path).
+      # - referrers: dockerd also looks up the images' signatures, from Docker
+      #   Hub unless a mirror has this capability.
       # dockerd reads it at each pull: its containerd image store, Docker
       # 29's default, honors hosts.toml.
       # Docs: https://github.com/containerd/containerd/blob/main/docs/hosts.md
@@ -202,10 +204,10 @@ jobs:
           server = "https://registry-1.docker.io"
 
           [host."https://mirror.gcr.io"]
-            capabilities = ["pull", "resolve"]
+            capabilities = ["pull", "resolve", "referrers"]
 
           [host."https://public.ecr.aws/v2/docker"]
-            capabilities = ["pull", "resolve"]
+            capabilities = ["pull", "resolve", "referrers"]
             override_path = true
           EOF
 
