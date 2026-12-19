@@ -4,6 +4,7 @@
 [![Scheduled](https://github.com/foulsystem/.github/actions/workflows/scheduled.yml/badge.svg)](https://github.com/foulsystem/.github/actions/workflows/scheduled.yml)
 [![License](https://img.shields.io/github/license/foulsystem/.github)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/foulsystem/.github/badge)](https://scorecard.dev/viewer/?uri=github.com/foulsystem/.github)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18381/badge)](https://www.bestpractices.dev/projects/18381)
 
 The organization's special `.github` repository:
 
