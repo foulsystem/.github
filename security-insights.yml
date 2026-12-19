@@ -5,7 +5,7 @@
 
 header:
   schema-version: 2.2.0
-  last-updated: "2026-12-18"
+  last-updated: "2026-12-19"
   last-reviewed: "2026-12-18"
   url: https://raw.githubusercontent.com/foulsystem/.github/main/security-insights.yml
 
@@ -50,7 +50,9 @@ repository:
   security:
     assessments:
       self:
-        comment: No self-assessment yet.
+        name: OpenSSF Best Practices
+        comment: Self-certification against the Passing criteria, in progress.
+        evidence: https://www.bestpractices.dev/projects/18381
     # The repository's own runs of its reusable workflows: ci.yml on pull
     # requests and `main`, scheduled.yml and allstar.yml daily. No release.
     tools:
