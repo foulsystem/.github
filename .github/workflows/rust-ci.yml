@@ -4,7 +4,9 @@
 # default branch. Every job runs a recipe of the caller's justfile, so CI runs
 # what a developer runs locally, and the checks themselves (lints, tests,
 # coverage floor, ...) stay the caller's:
-# - check: `just CHECK-RECIPE`, with the `tools` installed;
+# - check: `just CHECK-RECIPE`, with the `tools` installed. Its report at
+#   `check-artifact-path`, if any, is uploaded as an artifact, whether the
+#   recipe passed or not;
 # - coverage: `just COVERAGE-RECIPE --cobertura --output-path FILE` on the
 #   pull request's head, with the `coverage-tools` installed. The recipe
 #   passes these arguments to `cargo llvm-cov report` (or writes a Cobertura
@@ -17,8 +19,12 @@
 #   container;
 # - required: fails unless every other job succeeded or was skipped, the one
 #   status for the caller's ruleset to require.
-# An empty recipe input skips its job. The jobs set up the toolchain of the
-# caller's rust-toolchain.toml (`rustup toolchain install`).
+# An empty recipe input skips its job. The check, coverage and MSRV jobs set
+# up the toolchain of the caller's rust-toolchain.toml (`rustup toolchain
+# install`), or run `just TOOLCHAIN-RECIPE` instead if set. With
+# `go-version-file`, the check and coverage jobs also set up Go (for recipes
+# that run Go code), its version read from that file, its module and build
+# caches keyed on the go.sum beside it.
 #
 # The jobs need `contents: read` and `code-quality: write`, even with
 # `upload-coverage: false`: a called workflow's job asks for its permissions
@@ -28,15 +34,17 @@
 #
 # Cache (Swatinem/rust-cache): saved by pushes to the default branch only, and
 # restored everywhere. A pull request's code can't write a cache that a
-# default-branch run restores, so it can't poison one.
+# default-branch run restores, so it can't poison one. Go's (setup-go), which
+# can't be told not to save, is also saved by pull requests, in their own
+# scope: GitHub restores it to that pull request's runs only.
 #
 # Egress: the jobs running the caller's recipes fetch whatever its build
 # scripts and recipes fetch, which this workflow can't list, so their egress
 # is audited, unless the caller lists those endpoints in `allowed-endpoints`.
 # It is then blocked to them and the jobs' own: GitHub (checkout, setup-just,
-# install-action), the Actions cache, crates.io and static.rust-lang.org, and
-# the musl job's Docker Hub mirrors. The others' is always blocked: the
-# coverage artifact and GitHub's API.
+# install-action), the Actions cache, crates.io and static.rust-lang.org, Go's
+# with `go-version-file`, and the musl job's Docker Hub mirrors. The others'
+# is always blocked: the coverage artifact and GitHub's API.
 
 name: Rust CI
 
@@ -49,6 +57,18 @@ on:
         default: check
       tools:
         description: The tools the check job installs with taiki-e/install-action, comma-separated, each pinned to a version install-action has a checksum of, e.g. `cargo-nextest@0.9.154,cargo-deny@0.22.3`.
+        type: string
+        default: ""
+      check-artifact-path:
+        description: A report the check recipe writes, as a path or glob relative to `working-directory`, e.g. `target/conformance-report.json`, uploaded as the `check-artifact-name` artifact if it matches a file, whether the recipe passed or not. Empty uploads nothing.
+        type: string
+        default: ""
+      check-artifact-name:
+        description: The name of the `check-artifact-path` artifact.
+        type: string
+        default: check-report
+      cache-workspaces:
+        description: The check job's Cargo workspaces besides `working-directory`'s, whitespace-separated, relative to `working-directory`, e.g. `fuzz`. Swatinem/rust-cache caches their target directories too.
         type: string
         default: ""
       coverage-recipe:
@@ -83,8 +103,16 @@ on:
         description: Check out submodules. `true`, `false` or `recursive`.
         type: string
         default: "false"
+      toolchain-recipe:
+        description: The `just` recipe that installs the Rust toolchain in the check, coverage and MSRV jobs, instead of `rustup toolchain install`, e.g. for components or targets beyond rust-toolchain.toml's. Empty runs `rustup toolchain install`.
+        type: string
+        default: ""
+      go-version-file:
+        description: The go.mod (or go.work, .go-version) of the Go version the check and coverage jobs set up, relative to the repository's root, e.g. `oracle/go.mod`. The go.sum beside it keys Go's cache. Set, it also allows the Go toolchain's and modules' endpoints. Empty sets up no Go.
+        type: string
+        default: ""
       allowed-endpoints:
-        description: The endpoints the recipes need besides GitHub, crates.io and static.rust-lang.org, space-separated, e.g. `registry-1.docker.io:443 *.example.com:443`. The musl job pulls Docker Hub images from its mirrors first, which it allows; Docker Hub's endpoints (`auth.docker.io:443 production.cloudfront.docker.com:443 registry-1.docker.io:443`) allow the fallback. Set, it blocks the recipes' jobs' egress to all others. Empty audits it.
+        description: The endpoints the recipes need besides GitHub, crates.io, static.rust-lang.org and Go's (with `go-version-file`), space-separated, e.g. `registry-1.docker.io:443 *.example.com:443`. The musl job pulls Docker Hub images from its mirrors first, which it allows; Docker Hub's endpoints (`auth.docker.io:443 production.cloudfront.docker.com:443 registry-1.docker.io:443`) allow the fallback. Set, it blocks the recipes' jobs' egress to all others. Empty audits it.
         type: string
         default: ""
 
@@ -135,6 +163,12 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Go: setup-go downloads the toolchain from actions/go-versions'
+      # releases (GitHub), or from go.dev (redirecting to dl.google.com) if
+      # the version isn't there yet; `go` downloads the modules from
+      # proxy.golang.org and checks them against sum.golang.org (setup-go
+      # sets GOTOOLCHAIN=local: no toolchain download by `go`). Same in the
+      # coverage job.
       - name: Harden runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
@@ -146,6 +180,7 @@ jobs:
             release-assets.githubusercontent.com:443
             static.crates.io:443
             static.rust-lang.org:443
+            ${{ inputs.go-version-file != '' && 'dl.google.com:443 go.dev:443 proxy.golang.org:443 sum.golang.org:443' || '' }}
             ${{ inputs.allowed-endpoints }}
 
       - name: Checkout
@@ -162,12 +197,33 @@ jobs:
 
       - name: Install the toolchain
         working-directory: ${{ inputs.working-directory }}
-        run: rustup toolchain install
+        env:
+          RECIPE: ${{ inputs.toolchain-recipe }}
+        run: if [[ -n "$RECIPE" ]]; then just "$RECIPE"; else rustup toolchain install; fi
+
+      # rust-cache's `workspaces`, one per line: `working-directory`, then the
+      # `cache-workspaces` under it.
+      - id: workspaces
+        name: List the Cargo workspaces
+        env:
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          WORKSPACES: ${{ inputs.cache-workspaces }}
+        run: |
+          set -euo pipefail
+          read -ra workspaces -d '' <<< "$WORKSPACES" || true
+          {
+            echo 'workspaces<<WORKSPACES_EOF'
+            echo "$WORKING_DIRECTORY"
+            for workspace in "${workspaces[@]}"; do
+              echo "$WORKING_DIRECTORY/$workspace"
+            done
+            echo WORKSPACES_EOF
+          } >> "$GITHUB_OUTPUT"
 
       - name: Cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: ${{ inputs.working-directory }}
+          workspaces: ${{ steps.workspaces.outputs.workspaces }}
           save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
 
       # No fallback to cargo-binstall, which checks no checksum: a version
@@ -179,11 +235,37 @@ jobs:
           tool: ${{ inputs.tools }}
           fallback: none
 
+      # setup-go keys its cache on the go.sum beside the go.mod (also in the
+      # coverage job).
+      - id: go
+        name: Locate go.sum
+        if: inputs.go-version-file != ''
+        env:
+          GO_VERSION_FILE: ${{ inputs.go-version-file }}
+        run: echo "sum=$(dirname "$GO_VERSION_FILE")/go.sum" >> "$GITHUB_OUTPUT"
+
+      - name: Install Go
+        if: inputs.go-version-file != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: true
+          cache-dependency-path: ${{ steps.go.outputs.sum }}
+
       - name: Check
         working-directory: ${{ inputs.working-directory }}
         env:
           RECIPE: ${{ inputs.check-recipe }}
         run: just "$RECIPE"
+
+      # Also when the recipe failed: the report tells why.
+      - name: Upload the check report
+        if: ${{ !cancelled() && inputs.check-artifact-path != '' && hashFiles(format('{0}/{1}', inputs.working-directory, inputs.check-artifact-path)) != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.check-artifact-name }}
+          path: ${{ inputs.working-directory }}/${{ inputs.check-artifact-path }}
+          if-no-files-found: error
 
   coverage:
     name: Coverage
@@ -204,6 +286,7 @@ jobs:
             release-assets.githubusercontent.com:443
             static.crates.io:443
             static.rust-lang.org:443
+            ${{ inputs.go-version-file != '' && 'dl.google.com:443 go.dev:443 proxy.golang.org:443 sum.golang.org:443' || '' }}
             ${{ inputs.allowed-endpoints }}
 
       # The pull request's head, not the merge commit: the report's lines must
@@ -223,7 +306,9 @@ jobs:
 
       - name: Install the toolchain
         working-directory: ${{ inputs.working-directory }}
-        run: rustup toolchain install
+        env:
+          RECIPE: ${{ inputs.toolchain-recipe }}
+        run: if [[ -n "$RECIPE" ]]; then just "$RECIPE"; else rustup toolchain install; fi
 
       - name: Cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -237,6 +322,21 @@ jobs:
         with:
           tool: ${{ inputs.coverage-tools }}
           fallback: none
+
+      - id: go
+        name: Locate go.sum
+        if: inputs.go-version-file != ''
+        env:
+          GO_VERSION_FILE: ${{ inputs.go-version-file }}
+        run: echo "sum=$(dirname "$GO_VERSION_FILE")/go.sum" >> "$GITHUB_OUTPUT"
+
+      - name: Install Go
+        if: inputs.go-version-file != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: true
+          cache-dependency-path: ${{ steps.go.outputs.sum }}
 
       - name: Coverage
         working-directory: ${{ inputs.working-directory }}
@@ -327,7 +427,9 @@ jobs:
       # rust-cache keys on the toolchain of rust-toolchain.toml.
       - name: Install the toolchain
         working-directory: ${{ inputs.working-directory }}
-        run: rustup toolchain install
+        env:
+          RECIPE: ${{ inputs.toolchain-recipe }}
+        run: if [[ -n "$RECIPE" ]]; then just "$RECIPE"; else rustup toolchain install; fi
 
       - name: Cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
