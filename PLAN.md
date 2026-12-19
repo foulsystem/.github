@@ -101,7 +101,7 @@ All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
   - Permissions: `contents: write`, `attestations: write`, `id-token: write`. Harden-runner: for the build (caller's recipe; not on macOS), `audit`, or `block` if the caller passes `allowed-endpoints`; `block` for the others.
 - [x] `rust-ci.yml`
   - Jobs: check (`just check`), coverage (`just cov --cobertura --output-path FILE` on the PR head, separate upload job with `actions/upload-code-coverage`), msrv (`just msrv`), musl matrix (`just musl TARGET`, native runner per architecture), `required` (every job succeeded or was skipped). An empty recipe input skips its job.
-  - Inputs: `check-recipe`, `tools`, `coverage-recipe`, `coverage-tools`, `upload-coverage`, `msrv-recipe`, `musl-recipe`, `musl-targets`, `working-directory`, `submodules`, `allowed-endpoints`.
+  - Inputs: `check-recipe`, `tools`, `check-artifact-path`, `check-artifact-name` (`check-report`), `cache-workspaces`, `coverage-recipe`, `coverage-tools`, `upload-coverage`, `msrv-recipe`, `musl-recipe`, `musl-targets`, `working-directory`, `submodules`, `toolchain-recipe` (instead of `rustup toolchain install`), `go-version-file` (actions/setup-go in check and coverage, allows Go's endpoints), `allowed-endpoints`.
   - Permissions: `contents: read`, `code-quality: write` (the upload job only). Harden-runner: for the jobs running the caller's recipes, `audit`, or `block` if the caller passes `allowed-endpoints`; `block` for the others.
   - Later, scheduled rather than in the required check (a new finding must not fail an unrelated pull request): fuzzing, mutation testing (cargo-mutants), Kani proofs, `cargo deny check advisories`.
 - [x] `renovate-config.yml`
