@@ -9,6 +9,8 @@
 # The partial fingerprint keeps an alert across runs: the secret's SHA-256
 # (betterleaks' fingerprint), its location and commit. The message gives the
 # SHA-256 too: it is the line to add to `.betterleaksignore`.
+#
+# `$tool` (`--arg tool`) is the driver's name: the tool code scanning reports.
 
 def location_uri: (.location.path // .attributes.url // "unknown") | ltrimstr("./");
 
@@ -38,7 +40,7 @@ def message:
     {
       tool: {
         driver: {
-          name: "betterleaks",
+          name: $tool,
           informationUri: "https://github.com/betterleaks/betterleaks",
           semanticVersion: .scan.betterleaks_version,
           rules: [

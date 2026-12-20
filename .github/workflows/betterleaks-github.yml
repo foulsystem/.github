@@ -5,7 +5,8 @@
 # a `schedule` trigger. The job needs `contents: read`, `issues: read`,
 # `pull-requests: read` and `security-events: write`.
 #
-# The git history is betterleaks.yml's: excluded here.
+# The git history is betterleaks.yml's: excluded here. Findings go to code
+# scanning under the tool `betterleaks-github`, category `betterleaks-github`.
 #
 # Egress is blocked, so betterleaks runs without `--validate`: validation
 # calls the API of each provider a finding belongs to, an endpoint set that
@@ -80,6 +81,10 @@ jobs:
         with:
           report: betterleaks.json
           sarif: betterleaks.sarif
+          # Its own tool: this scan never runs on a pull request, so under
+          # `betterleaks` it would leave betterleaks.yml's pull request check
+          # neutral, which a ruleset requiring `betterleaks` blocks.
+          tool: betterleaks-github
 
       - name: Upload SARIF to code scanning
         if: always() && hashFiles('betterleaks.sarif') != ''
