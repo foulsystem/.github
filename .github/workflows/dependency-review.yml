@@ -6,7 +6,10 @@
 # Advanced Security and the dependency graph.
 #
 # Egress is blocked: the action talks to the GitHub API, and to the OpenSSF
-# Scorecard API for its scorecard summary.
+# Scorecard API for its scorecard summary. For a changed dependency whose
+# repository the GitHub API does not know, it asks deps.dev first, and an
+# unreachable deps.dev fails the job with "fetch failed"
+# (dependency-review-action v5.0.1 src/scorecard.ts:29-32, :65-81).
 
 name: Dependency Review
 
@@ -28,6 +31,7 @@ jobs:
         with:
           egress-policy: block
           allowed-endpoints: >
+            api.deps.dev:443
             api.github.com:443
             api.securityscorecards.dev:443
             github.com:443
