@@ -14,6 +14,14 @@ inputs:
   sarif:
     description: The SARIF file to write.
     required: true
+  tool:
+    description: >-
+      The SARIF tool name, which code scanning reports under and a ruleset
+      requires. A scan that runs on the default branch only needs its own:
+      under a name pull requests also use, code scanning cannot compare a
+      pull request with the branch and leaves the check neutral.
+    required: false
+    default: betterleaks
 
 runs:
   using: composite
@@ -23,4 +31,5 @@ runs:
       env:
         REPORT: ${{ inputs.report }}
         SARIF: ${{ inputs.sarif }}
-      run: jq -f "$GITHUB_ACTION_PATH/sarif.jq" "$REPORT" > "$SARIF"
+        TOOL: ${{ inputs.tool }}
+      run: jq --arg tool "$TOOL" -f "$GITHUB_ACTION_PATH/sarif.jq" "$REPORT" > "$SARIF"

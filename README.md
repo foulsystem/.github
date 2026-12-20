@@ -465,6 +465,9 @@ use it.
 a betterleaks JSON report (`--output`) to SARIF for code scanning, which
 betterleaks 2 no longer writes. Each alert gives the line to add to
 `.betterleaksignore`. `testdata/` holds a report and the SARIF expected from it.
+Optional `tool`, the SARIF tool name (default `betterleaks`): `betterleaks-github.yml`
+uses `betterleaks-github`, so the pull request check of `betterleaks.yml` has the
+same configurations as the default branch and a ruleset can require it.
 
 ```yaml
 - uses: foulsystem/.github/.github/actions/betterleaks-sarif@main
