@@ -531,7 +531,11 @@ annotated with a `# renovate:` comment in workflows and actions:
 env:
   # renovate: datasource=github-releases depName=aquasecurity/trivy
   TRIVY_VERSION: "0.77.0"
+  # renovate: datasource=docker depName=ghcr.io/spnngl/images/valgrind
+  VALGRIND_VERSION: "3.28.1@sha256:d358fd2d6871f9f22966e5bece1fc55bcc775dd94b971cb276c1481bd5146a45"
 ```
+
+A digest after the version is updated with it.
 
 Not named `default.json`, so callers give the file name (Renovate only
 looks up `default.json` for a bare `github>foulsystem/.github`):
