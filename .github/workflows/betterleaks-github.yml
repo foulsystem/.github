@@ -67,6 +67,7 @@ jobs:
           if [[ -f .betterleaksignore ]]; then args+=(--ignore-file .betterleaksignore); fi
           betterleaks github \
             "${args[@]}" \
+            --no-banner \
             --redact \
             --confidence="$CONFIDENCE" \
             --include=prs,issues \
