@@ -9,7 +9,7 @@
 #
 # Trivy reads `.trivyignore.yaml` from the repository root; on a pull request,
 # the base branch's: the pull request's own entries must not silence its
-# findings.
+# findings. It ignores `trivy.yaml` and `.trivyignore`.
 #
 # A pull request is scanned and reported at its head commit, not at the merge
 # commit: see betterleaks.yml.
@@ -85,16 +85,19 @@ jobs:
           mkdir -p "$out"
           ignore=.trivyignore.yaml
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then ignore=.base/.trivyignore.yaml; fi
-          # Trivy rejects a missing --ignorefile.
-          args=()
-          if [[ -f "$ignore" ]]; then args=(--ignorefile "$ignore"); fi
+          if [[ ! -f "$ignore" ]]; then ignore=''; fi
+          # Explicit, even empty, which disables them: Trivy otherwise loads
+          # `trivy.yaml` and `.trivyignore` from the checkout, the pull
+          # request's own, which could then silence its findings or, through
+          # trivy.yaml's output template, run its own code.
+          args=(--config '' --ignorefile "$ignore")
           # vuln only: Trivy's default also looks for secrets, which are
           # betterleaks' job.
           trivy fs --scanners vuln "${args[@]}" --format json --output "$out/fs.json" .
           trivy config "${args[@]}" --format json --output "$out/config.json" .
           for report in fs config; do
-            trivy convert --format table "$out/$report.json"
-            trivy convert --format sarif --output "$out/$report.sarif" "$out/$report.json"
+            trivy convert --config '' --format table "$out/$report.json"
+            trivy convert --config '' --format sarif --output "$out/$report.sarif" "$out/$report.json"
             # SARIF: Trivy maps High and Critical to the `error` level.
             jq '.runs[].results |= map(select(.level == "error"))' "$out/$report.sarif" > "$out/$report.sarif.tmp"
             mv "$out/$report.sarif.tmp" "$out/$report.sarif"
