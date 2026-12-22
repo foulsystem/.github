@@ -83,6 +83,7 @@ jobs:
           if [[ -f "$dir/.betterleaksignore" ]]; then args+=(--ignore-file "$dir/.betterleaksignore"); fi
           betterleaks git \
             "${args[@]}" \
+            --no-banner \
             --redact \
             --confidence="$CONFIDENCE" \
             --output betterleaks.json \
