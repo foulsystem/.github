@@ -29,6 +29,11 @@
 # Syft lists the packages it finds in the image. A Rust binary's crates only
 # when it is built with `cargo auditable build`, which embeds them.
 #
+# With `artifacts`, the build context also holds the calling run's artifacts
+# whose names match, each in a directory of its name: an image of the
+# binaries release-rust.yml built in the same run (`bin-*`) holds the files
+# of its archives, and an image of a binary needs no compiler or emulation.
+#
 # With `push: false` (pull requests), it builds only. The jobs need
 # `contents: read` and `packages: write`, plus `attestations: write` and
 # `id-token: write` to push.
@@ -62,6 +67,10 @@ on:
         default: .
       file:
         description: The Dockerfile. None is the context's `Dockerfile`.
+        type: string
+        default: ""
+      artifacts:
+        description: A name pattern of the calling run's artifacts to download into the context, each into a directory of its name, e.g. `bin-*` after release-rust.yml. The calling job must need the uploading one. None downloads nothing.
         type: string
         default: ""
       platforms:
@@ -130,6 +139,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # A pattern always extracts into `path/NAME`, even for one match
+      # (`v8.0.2:src/download-artifact.ts:186-194`). The artifact service's
+      # endpoints are always allowed by harden-runner.
+      - name: Download the artifacts
+        if: inputs.artifacts != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ inputs.artifacts }}
+          path: ${{ inputs.context }}
 
       - id: prepare
         name: Check the inputs

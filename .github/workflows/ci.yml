@@ -126,6 +126,26 @@ jobs:
         production.cloudfront.docker.com:443
         registry-1.docker.io:443
 
+  # An image of release-rust's binaries, both platforms, built only: the push
+  # jobs' permissions must still be granted.
+  build-image-artifacts:
+    needs: release-rust
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+      packages: write
+    uses: ./.github/workflows/build-image.yml
+    with:
+      image: build-image-artifacts-test
+      artifacts: bin-*
+      context: .github/testdata/build-image-artifacts
+      platforms: linux/amd64,linux/arm64
+      push: false
+      # Any endpoint blocks the build's egress to the others: `scratch` pulls
+      # nothing.
+      allowed-endpoints: github.com:443
+
   security-insights:
     permissions:
       contents: read
@@ -275,6 +295,7 @@ jobs:
       - renovate-config
       - build-image
       - release-rust
+      - build-image-artifacts
       - security-insights
       - rust-ci
       - actions
