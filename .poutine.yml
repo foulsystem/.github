@@ -1,0 +1,18 @@
+# Findings of poutine (lint-workflows.yml) accepted in this repository, each
+# with why. A pull request is checked against the base branch's copy of this
+# file: an entry takes effect once merged.
+skip:
+  # scan-image calls setup-trivy at @main, this repository's own action, on
+  # purpose: see README, Actions.
+  - rule: unpinnable_action
+    path:
+      - .github/actions/scan-image/action.yml
+
+  # The rule sees `trivy ` after a checkout of the pull request's head in a
+  # reusable workflow. Trivy loads nothing from that checkout: the scan passes
+  # an empty --config (no trivy.yaml) and the base branch's ignore file or an
+  # empty --ignorefile (no .trivyignore), and Trivy runs no code of the
+  # scanned project.
+  - rule: untrusted_checkout_exec
+    path:
+      - .github/workflows/trivy-fs.yml
