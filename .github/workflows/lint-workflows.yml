@@ -10,6 +10,24 @@
 # audits call the GitHub API. The runner pulls the actionlint image before
 # harden-runner starts, from mirror.gcr.io, Google's cache of Docker Hub:
 # Docker Hub's pull limits, and the runner's pull can't be given a mirror.
+#
+# A second job runs poutine, for what zizmor doesn't look for: a pipe from
+# curl to a shell (unverified_script_exec), a build tool run on a pull
+# request's code in a privileged workflow (untrusted_checkout_exec), an Action
+# or a build platform with a known vulnerability. Its findings fail the job and
+# go to code scanning: it needs `contents: read` and `security-events: write`.
+# Actions from creators GitHub hasn't verified are not findings: every Action
+# is pinned by full commit SHA. poutine reads the caller's `.poutine.yml`,
+# which accepts findings (`skip:`);
+# on a pull request, the base branch's: the pull request's own entries must not
+# silence its findings. Pull requests from forks get a read-only token: they are
+# scanned, but their findings are not uploaded. A pull request is scanned and
+# reported at its head commit: see betterleaks.yml.
+#
+# poutine runs from its image, pinned by digest like actionlint's, offline:
+# analyze_local reads the checkout with go-git, its vulnerability data is
+# built in, and --disable-version-check turns off its only call
+# (version-check.cicd.fun). The job pulls the image from ghcr.io.
 
 name: Workflow Linting
 
@@ -53,3 +71,79 @@ jobs:
         with:
           advanced-security: false
           version: latest
+
+  poutine:
+    name: Lint workflows (poutine)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            ghcr.io:443
+            github.com:443
+            pkg-containers.githubusercontent.com:443
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Checkout the base's configuration
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .base
+          sparse-checkout: /.poutine.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # Twice: SARIF for code scanning, then the readable report, which fails
+      # the step on a finding (--fail-on-violation). The checkout is mounted
+      # read-only, without network.
+      - name: Run poutine
+        env:
+          # renovate: datasource=docker depName=ghcr.io/boostsecurityio/poutine
+          POUTINE_VERSION: "1.1.7@sha256:14eeef60f4af81a0216c06814904d22ab559ab43634b9fd1c31d922987e05fba"
+        run: |
+          set -euo pipefail
+          config=.poutine.yml
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then config=.base/.poutine.yml; fi
+          docker_args=(--rm --network none --user "$(id -u):$(id -g)" --workdir / --volume "$GITHUB_WORKSPACE:/repo:ro")
+          # github_action_from_unverified_creator_used skipped: every Action is
+          # pinned by full commit SHA (zizmor's unpinned-uses), which is what
+          # makes it immutable, not its creator's badge; the rule would make
+          # each new Action wait for a `.poutine.yml` entry merged first.
+          poutine_args=(analyze_local /repo --scm github --disable-version-check --quiet
+            --skip github_action_from_unverified_creator_used)
+          # Explicit, and run from `/`: poutine otherwise loads `.poutine.yml`
+          # or `.github/poutine.yml` from its working directory.
+          if [[ -f "$config" ]]; then
+            docker_args+=(--volume "$GITHUB_WORKSPACE/$config:/poutine.yml:ro")
+            poutine_args+=(--config /poutine.yml)
+          fi
+          image="ghcr.io/boostsecurityio/poutine:$POUTINE_VERSION"
+          docker pull --quiet "$image"
+          docker run "${docker_args[@]}" "$image" "${poutine_args[@]}" --format sarif > "$RUNNER_TEMP/poutine.sarif"
+          mv "$RUNNER_TEMP/poutine.sarif" poutine.sarif
+          docker run "${docker_args[@]}" "$image" "${poutine_args[@]}" --fail-on-violation
+
+      - name: Upload SARIF to code scanning
+        if: >-
+          always() && hashFiles('poutine.sarif') != '' &&
+          (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: poutine.sarif
+          category: poutine
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
+          sha: ${{ github.event.pull_request.head.sha || github.sha }}

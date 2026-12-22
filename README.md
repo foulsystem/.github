@@ -28,7 +28,7 @@ The shared Renovate preset keeps Renovate from pinning these references.
 | Workflow | Trigger it from | Job permissions | Inputs |
 |----------|-----------------|-----------------|--------|
 | [`commit-check.yml`](.github/workflows/commit-check.yml): Conventional Commits for every commit, branch name and pull request title | `pull_request` (types `opened`, `synchronize`, `reopened`, `edited`) | `contents: read`, `pull-requests: read` | `message`, `branch`, `pr-title` (booleans, default `true`) |
-| [`lint-workflows.yml`](.github/workflows/lint-workflows.yml): actionlint and zizmor, configured by the caller's `.github/actionlint.yaml` and `.github/zizmor.yml` | `pull_request` | `contents: read` | none |
+| [`lint-workflows.yml`](.github/workflows/lint-workflows.yml): actionlint, zizmor and poutine, configured by the caller's `.github/actionlint.yaml`, `.github/zizmor.yml` and `.poutine.yml`; poutine's findings also go to code scanning | `pull_request`, `push` to the default branch | `contents: read`, `security-events: write` | none |
 | [`betterleaks.yml`](.github/workflows/betterleaks.yml): secrets in the git history | `pull_request`, `push` to the default branch | `contents: read`, `security-events: write` | `confidence` |
 | [`betterleaks-github.yml`](.github/workflows/betterleaks-github.yml): secrets in PRs, issues, comments | `schedule` | `contents: read`, `issues: read`, `pull-requests: read`, `security-events: write` | `confidence` |
 | [`trivy-fs.yml`](.github/workflows/trivy-fs.yml): vulnerable dependencies and misconfigurations in the checkout | `pull_request`, `push` to the default branch | `contents: read`, `security-events: write` | `fail` (default `true`) |
@@ -59,17 +59,17 @@ only), then Docker Hub, and allow the mirrors' endpoints. `build-image.yml`
 allows Docker Hub's too; for the others, list them (`auth.docker.io:443
 production.cloudfront.docker.com:443 registry-1.docker.io:443`) in
 `allowed-endpoints` to keep its fallback. `lint-workflows.yml` pulls actionlint
-from `mirror.gcr.io`.
+from `mirror.gcr.io`, poutine from `ghcr.io`.
 
 Repository-specific settings stay in the calling repository: `cchk.toml`,
-`.betterleaks.toml`, `.betterleaksignore`, `.trivyignore.yaml`, triggers and
-`paths` filters. On a pull request, the scans read `.betterleaks.toml` and
-the ignore files from the base branch: a pull request can't silence its own
-findings.
+`.betterleaks.toml`, `.betterleaksignore`, `.trivyignore.yaml`, `.poutine.yml`,
+triggers and `paths` filters. On a pull request, the scans read
+`.betterleaks.toml`, `.poutine.yml` and the ignore files from the base branch:
+a pull request can't silence its own findings.
 
-Pull requests from forks get a read-only token: `betterleaks.yml` and
-`trivy-fs.yml` scan them without uploading the findings to code scanning, and
-still fail on a finding.
+Pull requests from forks get a read-only token: `betterleaks.yml`,
+`trivy-fs.yml` and `lint-workflows.yml` scan them without uploading the
+findings to code scanning, and still fail on a finding.
 
 ### Caller snippets
 
@@ -127,10 +127,13 @@ jobs:
     #   pr-title: true
 ```
 
-`lint-workflows.yml`:
+`lint-workflows.yml` (`push`: poutine's code scanning baseline):
 
 ```yaml
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
@@ -139,6 +142,7 @@ jobs:
   lint:
     permissions:
       contents: read
+      security-events: write
     uses: foulsystem/.github/.github/workflows/lint-workflows.yml@main
 ```
 
@@ -438,6 +442,14 @@ paths:
       - 'unknown permission scope "code-quality"'
 ```
 
+poutine fails the job on any finding, notes included. A finding accepted, with
+why, goes in the caller's `.poutine.yml`, by rule and `path`, `job`, `purl` or
+`osv_id` ([poutine's documentation](https://github.com/boostsecurityio/poutine#acknowledging-findings));
+this repository's own is an example. On a pull request, the base branch's
+`.poutine.yml` applies: an entry takes effect once merged. The workflow skips
+`github_action_from_unverified_creator_used`: every Action is pinned by full
+commit SHA, which makes it immutable, whoever its creator.
+
 ## Actions
 
 The workflows call the actions at `@main`, so a pull request changing an
@@ -561,5 +573,6 @@ organization's Allstar GitHub App.
 ```sh
 actionlint
 zizmor .
+poutine analyze_local --scm github .
 renovate-config-validator --strict --no-global renovate.json5 renovate.default.json5
 ```

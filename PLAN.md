@@ -34,7 +34,7 @@ publish) and `trivy-image-scan`'s scan job (no image here).
 
 | Topic | Decision | Rationale |
 |---|---|---|
-| Workflow linting | **actionlint + zizmor, both** | Complementary: actionlint = correctness (expressions, runner labels, embedded shellcheck — subsumes plain schema validation), zizmor = security (template injection, unpinned actions, excessive permissions). Plain JSON-schema validation adds nothing actionlint doesn't already check. |
+| Workflow linting | **actionlint + zizmor + poutine** | Complementary: actionlint = correctness (expressions, runner labels, embedded shellcheck — subsumes plain schema validation), zizmor = security (template injection, unpinned actions, excessive permissions), poutine = what zizmor doesn't check: `unverified_script_exec` (`curl \| sh`), `untrusted_checkout_exec` (a build tool run on a PR's checkout in a privileged workflow), `known_vulnerability_in_build_component` (Actions with an advisory). poutine findings fail the job, like the others'. Plain JSON-schema validation adds nothing actionlint doesn't already check. |
 | Conventional commits | **commit-check-action, check-only, every commit of the PR** | Purpose-built for PR enforcement: validates commits + PR title + branch naming (`cchk.toml`), rich PR feedback, SLSA 3 provenance, matching pre-commit hook. cocogitto rejected: its edge is release tooling (`cog bump`), which we don't use. |
 | Secret scanning | **betterleaks** | Full-history scan, SARIF → code scanning. |
 | Image/vuln scanning | **trivy: scheduled image scan + `trivy fs`/`trivy config` on PRs** | SARIF → code scanning; scheduled image scan (new CVEs appear without a commit), fs/config scan catches lockfile CVEs and IaC misconfig at PR time. |
@@ -68,7 +68,8 @@ All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
   - Permissions: `contents: read`, `pull-requests: read` (plus `write` only if PR-comment feedback is enabled). Harden-runner: `block` (Python action — allow PyPI endpoints if it installs at runtime).
 - [x] `lint-workflows.yml`
   - actionlint (pinned docker image by digest) + zizmor (pinned), reading caller's `.github/actionlint.yaml` / `.github/zizmor.yml`.
-  - Permissions: `contents: read`. Harden-runner: `block`.
+  - poutine (image pinned by digest, run offline: `--network none`, `--disable-version-check`), own job: findings fail it and go to code scanning (category `poutine`). Accepted findings: caller's `.poutine.yml`, the base branch's on a PR. Image rather than a `setup-poutine` action: the image is ko-built, digest-pinned like actionlint's, and needs no new action merged first.
+  - Permissions: `contents: read`; poutine's job `security-events: write`. Harden-runner: `block`.
 - [x] `betterleaks.yml`
   - Full-history secret scan on PRs (`fetch-depth: 0`), JSON report → SARIF (`betterleaks-sarif`) → code scanning. betterleaks 2: config and ignore file passed explicitly (no auto-discovery), ignore entries are SHA-256 fingerprints, no scan timeout (the job's `timeout-minutes` bounds it). Scan PR head commit (not the synthetic merge commit). Caller config: `.betterleaks.toml`, `.betterleaksignore`. Fork PRs: scan still fails the job, upload skipped (read-only token).
   - Input: `confidence` (default `medium`).

@@ -34,6 +34,7 @@ jobs:
   lint:
     permissions:
       contents: read
+      security-events: write
     uses: ./.github/workflows/lint-workflows.yml
 
   commit-check:
