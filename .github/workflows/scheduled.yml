@@ -1,7 +1,9 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
 
 # Checks of this repository that run without a change of it. No image scan:
-# the repository publishes no image.
+# the repository publishes no image. lint-workflows: an advisory published for
+# an Action already pinned fails it without a workflow edit (README, Linting
+# callers); daily here, with the rest, weekly in the other repositories.
 
 name: Scheduled
 
@@ -20,6 +22,12 @@ jobs:
       pull-requests: read
       security-events: write
     uses: ./.github/workflows/betterleaks-github.yml
+
+  lint-workflows:
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/lint-workflows.yml
 
   # Runs the reusable workflow as callers do. Not published: the Scorecard API
   # verifies the calling workflow, and this one is not a plain scorecard

@@ -28,7 +28,7 @@ The shared Renovate preset keeps Renovate from pinning these references.
 | Workflow | Trigger it from | Job permissions | Inputs |
 |----------|-----------------|-----------------|--------|
 | [`commit-check.yml`](.github/workflows/commit-check.yml): Conventional Commits for every commit, branch name and pull request title | `pull_request` (types `opened`, `synchronize`, `reopened`, `edited`) | `contents: read`, `pull-requests: read` | `message`, `branch`, `pr-title` (booleans, default `true`) |
-| [`lint-workflows.yml`](.github/workflows/lint-workflows.yml): actionlint, zizmor and poutine, configured by the caller's `.github/actionlint.yaml`, `.github/zizmor.yml` and `.poutine.yml`; poutine's findings also go to code scanning | `pull_request`, `push` to the default branch | `contents: read`, `security-events: write` | none |
+| [`lint-workflows.yml`](.github/workflows/lint-workflows.yml): actionlint, zizmor and poutine, configured by the caller's `.github/actionlint.yaml`, `.github/zizmor.yml` and `.poutine.yml`; poutine's findings also go to code scanning | `pull_request`, `push` to the default branch, weekly `schedule` | `contents: read`, `security-events: write` | none |
 | [`betterleaks.yml`](.github/workflows/betterleaks.yml): secrets in the git history | `pull_request`, `push` to the default branch | `contents: read`, `security-events: write` | `confidence` |
 | [`betterleaks-github.yml`](.github/workflows/betterleaks-github.yml): secrets in PRs, issues, comments | `schedule` | `contents: read`, `issues: read`, `pull-requests: read`, `security-events: write` | `confidence` |
 | [`trivy-fs.yml`](.github/workflows/trivy-fs.yml): vulnerable dependencies and misconfigurations in the checkout | `pull_request`, `push` to the default branch | `contents: read`, `security-events: write` | `fail` (default `true`) |
@@ -127,7 +127,10 @@ jobs:
     #   pr-title: true
 ```
 
-`lint-workflows.yml` (`push`: poutine's code scanning baseline):
+`lint-workflows.yml` (`push`: poutine's code scanning baseline; `schedule`:
+an advisory published for an Action already in use fails a run without a
+workflow edit; zizmor looks the Actions up in GitHub's advisories, poutine in
+the data of its pinned release):
 
 ```yaml
 on:
@@ -137,6 +140,8 @@ on:
   pull_request:
     branches:
       - main
+  schedule:
+    - cron: "47 6 * * 1"
 
 jobs:
   lint:
@@ -187,6 +192,10 @@ jobs:
     # with:
     #   fail: false
 ```
+
+It fails on a High or Critical finding with a fix available, on purpose: the
+fix exists, so the pull request that brings the finding, or the Renovate
+update that follows, takes it. `fail: false` only reports.
 
 `trivy-image-scan.yml`:
 

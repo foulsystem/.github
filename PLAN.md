@@ -70,6 +70,8 @@ All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
   - actionlint (pinned docker image by digest) + zizmor (pinned), reading caller's `.github/actionlint.yaml` / `.github/zizmor.yml`.
   - poutine (image pinned by digest, run offline: `--network none`, `--disable-version-check`), own job: findings fail it and go to code scanning (category `poutine`). Accepted findings: caller's `.poutine.yml`, the base branch's on a PR. Image rather than a `setup-poutine` action: the image is ko-built, digest-pinned like actionlint's, and needs no new action merged first.
   - Permissions: `contents: read`; poutine's job `security-events: write`. Harden-runner: `block`.
+  - Callers also run it weekly (`schedule`), `scheduled.yml` daily here: an advisory for an Action already in use (`known_vulnerability_in_build_component`, zizmor's `known-vulnerable-actions`) fails a run without a workflow edit.
+  - No scheduled `poutine analyze_org`: every repository is public and calls `lint-workflows.yml` weekly, and analyze_org can't read each repository's `.poutine.yml`, so it would re-report the accepted findings (run once, 2026-12-22: its only two findings were this repository's `.poutine.yml` entries, `unpinnable_action` on `scan-image` and `untrusted_checkout_exec` on `trivy-fs.yml`). Instead every repository calls `lint-workflows.yml`, foulsystem/meta included.
 - [x] `betterleaks.yml`
   - Full-history secret scan on PRs (`fetch-depth: 0`), JSON report → SARIF (`betterleaks-sarif`) → code scanning. betterleaks 2: config and ignore file passed explicitly (no auto-discovery), ignore entries are SHA-256 fingerprints, no scan timeout (the job's `timeout-minutes` bounds it). Scan PR head commit (not the synthetic merge commit). Caller config: `.betterleaks.toml`, `.betterleaksignore`. Fork PRs: scan still fails the job, upload skipped (read-only token).
   - Input: `confidence` (default `medium`).
@@ -84,7 +86,7 @@ All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
   - Permissions: `contents: read`, `packages: read`, `security-events: write`. Harden-runner: `block`.
 - [x] `trivy-fs.yml`
   - `trivy fs` + `trivy config` on the caller's checkout for PRs (lockfile CVEs, IaC misconfig); SARIF upload; ignore file `.trivyignore.yaml`.
-  - Gate policy: fails on Critical/High with a fix available; everything else report-only via SARIF. Input `fail` (default `true`) to turn the gate off.
+  - Gate policy: fails on Critical/High with a fix available; everything else report-only via SARIF. Input `fail` (default `true`) to turn the gate off. A caller's failing `trivy-fs` is intended: the fix exists, the pull request or the Renovate update takes it (decision 2026-12-22).
   - Permissions: `contents: read`, `security-events: write`. Harden-runner: `block`.
 - [x] `dependency-review.yml`
   - GitHub native [dependency-review-action](https://github.com/actions/dependency-review-action) on PRs: blocks newly introduced vulnerable dependencies. Free on public repos (private needs GHAS).
@@ -143,7 +145,7 @@ ci.yml's `actions` job runs the PR's version (local path).
 ## Phase 5 — Dogfooding CI for this repo
 
 - [x] `ci.yml` (`pull_request` → main): calls the reusable workflows via **local paths** (`uses: ./.github/workflows/lint-workflows.yml`) so a PR tests its own version; `concurrency` cancel-in-progress; `permissions: {}` top-level.
-- [x] `scheduled.yml`: daily cron → betterleaks-github (and image scan if this repo ever publishes images).
+- [x] `scheduled.yml`: daily cron → betterleaks-github, lint-workflows, scorecard (and image scan if this repo ever publishes images).
 - [x] `scorecard-publish.yml`: this repository's Scorecard, published for the README badge. Standalone, as foulwaf's, not a caller of `scorecard.yml`: the Scorecard API verifies the calling workflow.
 - [x] Ruleset on `main` (trust-root hardening, in foulsystem/meta `rulesets.tf`): PRs only (no direct pushes), required check = `Required` (not strict), ci.yml's job that needs every other one; no force-push, no bypass. Caveat: with a single org owner, ≥1 required review would block every merge (one can't approve one's own PR) — `allstar/branch_protection.yaml` sets `requireApproval: false` for the same reason; require reviews once a second member joins.
 

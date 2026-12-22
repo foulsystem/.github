@@ -22,7 +22,12 @@
 # on a pull request, the base branch's: the pull request's own entries must not
 # silence its findings. Pull requests from forks get a read-only token: they are
 # scanned, but their findings are not uploaded. A pull request is scanned and
-# reported at its head commit: see betterleaks.yml.
+# reported at its head commit: see betterleaks.yml. On `schedule` (and `push`),
+# the default branch is scanned with its own `.poutine.yml` and reported on
+# it: callers run it weekly, so that an advisory published for an Action
+# already in use fails a run without a workflow edit. zizmor looks the Actions
+# up in GitHub's advisories (online, with the job's token), poutine in the data
+# built into its image, current as of the pinned release.
 #
 # poutine runs from its image, pinned by digest like actionlint's, offline:
 # analyze_local reads the checkout with go-git, its vulnerability data is
