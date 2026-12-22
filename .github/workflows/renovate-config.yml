@@ -42,6 +42,9 @@ jobs:
       - name: Validate
         env:
           CONFIG_FILES: ${{ inputs.config-files }}
+          # Colored log levels without a terminal: Node's util.styleText,
+          # which Renovate's log uses, honors FORCE_COLOR.
+          FORCE_COLOR: "1"
         run: |
           # Word splitting of CONFIG_FILES is intended.
           # shellcheck disable=SC2086
