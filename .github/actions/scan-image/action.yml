@@ -9,7 +9,8 @@
 # that was built but not pushed (podman save --format oci-dir, buildx --output
 # type=oci,tar=false).
 #
-# Trivy reads its ignore file, `.trivyignore.yaml`, from the working directory.
+# Trivy reads its ignore file, `.trivyignore.yaml`, from the working directory,
+# and ignores `trivy.yaml` and `.trivyignore`.
 # On a pull request, check out the base branch's: the pull request's own
 # entries must not silence its findings.
 # Every finding is logged; the job summary counts them and lists the Critical
@@ -86,10 +87,14 @@ runs:
         out="$RUNNER_TEMP/scan-image"
         mkdir -p "$out"
         # vuln only: Trivy's default also looks for secrets, which are
-        # betterleaks' job, at the source. Trivy rejects a missing
-        # --ignorefile.
-        trivy_args=(--scanners vuln)
-        if [[ -f .trivyignore.yaml ]]; then trivy_args+=(--ignorefile .trivyignore.yaml); fi
+        # betterleaks' job, at the source. --config and --ignorefile
+        # explicit, even empty, which disables them: Trivy otherwise loads
+        # `trivy.yaml` and `.trivyignore` from the working directory, which
+        # could silence findings or, through trivy.yaml's output template,
+        # run code (as in trivy-fs.yml).
+        ignore=.trivyignore.yaml
+        if [[ ! -f "$ignore" ]]; then ignore=''; fi
+        trivy_args=(--config '' --scanners vuln --ignorefile "$ignore")
 
         # scan <dir> <source arguments>: Trivy's JSON report in <dir>. One &&
         # list, so that its status is the scan's in `if scan`, where errexit
@@ -115,8 +120,8 @@ runs:
           target=(--input "$OCI_LAYOUT")
         fi
         scan "$out" "${target[@]}"
-        trivy convert --format table "$out/trivy.json"
-        trivy convert --format sarif --output "$out/trivy.sarif" "$out/trivy.json"
+        trivy convert --config '' --format table "$out/trivy.json"
+        trivy convert --config '' --format sarif --output "$out/trivy.sarif" "$out/trivy.json"
 
         # SARIF: Trivy maps High and Critical to the `error` level.
         jq '.runs[].results |= map(select(.level == "error"))' "$out/trivy.sarif" > "$out/trivy.sarif.tmp"
