@@ -7,11 +7,15 @@
 # - its SPDX SBOM, made by Syft (`.spdx.json`), also attested;
 # - its cosign keyless signature bundle (`.sigstore.json`);
 # - a SLSA build provenance attestation;
-# and `SHA256SUMS`.
+# with `debug-info`, `REPO-TAG-TARGET.debug.tar.gz`, the binaries' debug info,
+# signed and in the same provenance; and `SHA256SUMS`.
 #
 # The caller's `just RECIPE TARGET` builds, on a runner of the target's
 # architecture, and leaves the binaries in `out-dir`: one recipe for CI and
-# releases. Linux binaries must be static. Build them with `cargo auditable
+# releases, and with `debug-info` each binary's split debug info beside it,
+# `BINARY.debug`, with the binary's GNU build ID on Linux, which lets a
+# profiler or debugger symbolise the stripped binary later. Linux binaries
+# must be static. Build them with `cargo auditable
 # build`: the SBOM lists the crates cargo-auditable embeds, and the release
 # fails without any. The build runs in this workflow, so the provenance's
 # signer is this workflow: SLSA Build Level 3. The build job, which runs the
@@ -73,6 +77,10 @@ on:
         description: Sign, attest and publish the release. Needs a tag push. False only builds and packs, e.g. on pull requests.
         type: boolean
         default: true
+      debug-info:
+        description: Also release the binaries' debug info, which the recipe leaves beside each binary as `BINARY.debug`, in `REPO-TAG-TARGET.debug.tar.gz`. On Linux, each file must carry its binary's GNU build ID.
+        type: boolean
+        default: false
       allowed-endpoints:
         description: The endpoints the recipe needs besides GitHub and crates.io, space-separated, e.g. `registry-1.docker.io:443 *.example.com:443`. Docker Hub images come from its mirrors first, which the builds allow; Docker Hub's endpoints (`auth.docker.io:443 production.cloudfront.docker.com:443 registry-1.docker.io:443`) allow the fallback. Set, it blocks the Linux builds' egress to all others. Empty audits it.
         type: string
@@ -234,12 +242,13 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
         env:
           BINARIES: ${{ inputs.binaries }}
+          DEBUG_INFO: ${{ inputs.debug-info }}
           OUT_DIR: ${{ inputs.out-dir }}
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           out="${OUT_DIR//\{target\}/$TARGET}"
-          mkdir "$RUNNER_TEMP/bin"
+          mkdir "$RUNNER_TEMP/bin" "$RUNNER_TEMP/debug"
           read -ra binaries -d '' <<< "$BINARIES" || true
           for binary in "${binaries[@]}"; do
             if [[ ! -f "$out/$binary" || -L "$out/$binary" ]]; then
@@ -247,6 +256,13 @@ jobs:
               exit 1
             fi
             cp "$out/$binary" "$RUNNER_TEMP/bin/"
+            if [[ "$DEBUG_INFO" == true ]]; then
+              if [[ ! -f "$out/$binary.debug" || -L "$out/$binary.debug" ]]; then
+                echo "::error::No debug info $out/$binary.debug: with debug-info, the recipe must leave it there."
+                exit 1
+              fi
+              cp "$out/$binary.debug" "$RUNNER_TEMP/debug/"
+            fi
           done
 
       - name: Upload the binaries
@@ -254,6 +270,16 @@ jobs:
         with:
           name: bin-${{ matrix.target }}
           path: ${{ runner.temp }}/bin
+          if-no-files-found: error
+          retention-days: 1
+
+      # Apart from `bin-*`, which build-image.yml's callers download.
+      - name: Upload the debug info
+        if: inputs.debug-info
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debug-${{ matrix.target }}
+          path: ${{ runner.temp }}/debug
           if-no-files-found: error
           retention-days: 1
 
@@ -297,6 +323,13 @@ jobs:
           name: bin-${{ matrix.target }}
           path: ${{ runner.temp }}/bin
 
+      - name: Download the debug info
+        if: inputs.debug-info
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debug-${{ matrix.target }}
+          path: ${{ runner.temp }}/debug
+
       - name: Install Syft
         uses: foulsystem/.github/.github/actions/setup-syft@main
 
@@ -338,6 +371,36 @@ jobs:
           tar --list --verbose --file "$RUNNER_TEMP/dist/$name.tar.gz"
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
+      # The debug info describes exactly the archive's binaries: on Linux,
+      # each file carries its binary's GNU build ID, which a profiler or
+      # debugger matches.
+      - name: Pack the debug info
+        if: inputs.debug-info
+        env:
+          BINARIES: ${{ inputs.binaries }}
+          NAME: ${{ steps.pack.outputs.name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/debug-stage/$NAME"
+          mkdir -p "$stage"
+          build_id() { readelf -n "$1" | sed -n 's/.*Build ID: //p'; }
+          read -ra binaries -d '' <<< "$BINARIES" || true
+          for binary in "${binaries[@]}"; do
+            install -m 644 "$RUNNER_TEMP/debug/$binary.debug" "$stage/"
+            if [[ "$TARGET" == *-linux-* ]]; then
+              id="$(build_id "$RUNNER_TEMP/bin/$binary")"
+              if [[ -z "$id" || "$id" != "$(build_id "$stage/$binary.debug")" ]]; then
+                echo "::error::$binary.debug doesn't carry the build ID of $binary (${id:-none})."
+                exit 1
+              fi
+            fi
+          done
+          mtime="$(git log -1 --format=%ct)"
+          tar --create --directory "$RUNNER_TEMP/debug-stage" --sort=name --mtime="@$mtime" \
+            --owner=0 --group=0 --numeric-owner "$NAME" | gzip -n > "$RUNNER_TEMP/dist/$NAME.debug.tar.gz"
+          tar --list --verbose --file "$RUNNER_TEMP/dist/$NAME.debug.tar.gz"
+
       - name: Install cosign
         if: inputs.publish
         uses: foulsystem/.github/.github/actions/setup-cosign@main
@@ -345,14 +408,22 @@ jobs:
       - name: Sign
         if: inputs.publish
         env:
+          DEBUG_INFO: ${{ inputs.debug-info }}
           NAME: ${{ steps.pack.outputs.name }}
-        run: cosign sign-blob --yes --bundle "$RUNNER_TEMP/dist/$NAME.tar.gz.sigstore.json" "$RUNNER_TEMP/dist/$NAME.tar.gz"
+        run: |
+          set -euo pipefail
+          archives=("$NAME.tar.gz")
+          if [[ "$DEBUG_INFO" == true ]]; then archives+=("$NAME.debug.tar.gz"); fi
+          for archive in "${archives[@]}"; do
+            cosign sign-blob --yes --bundle "$RUNNER_TEMP/dist/$archive.sigstore.json" "$RUNNER_TEMP/dist/$archive"
+          done
 
+      # The archive and, with debug-info, the debug info's.
       - name: Attest the provenance
         if: inputs.publish
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/dist/${{ steps.pack.outputs.name }}.tar.gz
+          subject-path: ${{ runner.temp }}/dist/${{ steps.pack.outputs.name }}*.tar.gz
           create-storage-record: false
 
       - name: Attest the SBOM
@@ -425,20 +496,26 @@ jobs:
       - name: Check the release files
         working-directory: ${{ runner.temp }}/dist
         env:
+          DEBUG_INFO: ${{ inputs.debug-info }}
           MATRIX: ${{ needs.plan.outputs.matrix }}
           PREFIX: ${{ needs.plan.outputs.prefix }}
         run: |
           set -euo pipefail
           mapfile -t targets < <(jq -r '.[].target' <<< "$MATRIX")
+          archives=()
           for target in "${targets[@]}"; do
-            printf 'f %s\n' "$PREFIX-$target".{tar.gz,tar.gz.sigstore.json,spdx.json}
-          done | sort > "$RUNNER_TEMP/expected"
+            archives+=("$PREFIX-$target.tar.gz")
+            if [[ "$DEBUG_INFO" == true ]]; then archives+=("$PREFIX-$target.debug.tar.gz"); fi
+          done
+          {
+            for archive in "${archives[@]}"; do printf 'f %s\n' "$archive"{,.sigstore.json}; done
+            for target in "${targets[@]}"; do printf 'f %s\n' "$PREFIX-$target.spdx.json"; done
+          } | sort > "$RUNNER_TEMP/expected"
           if ! find . -mindepth 1 -printf '%y %P\n' | sort | diff "$RUNNER_TEMP/expected" -; then
             echo "::error::The release files aren't the planned ones."
             exit 1
           fi
-          for target in "${targets[@]}"; do
-            archive="$PREFIX-$target.tar.gz"
+          for archive in "${archives[@]}"; do
             cosign verify-blob "$archive" --bundle "$archive.sigstore.json" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com \
               --certificate-identity-regexp '^https://github\.com/foulsystem/\.github/\.github/workflows/release-rust\.yml@' \
