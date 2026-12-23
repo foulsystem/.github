@@ -1,5 +1,6 @@
 # The recipe release-rust.yml runs (ci.yml): builds the test binary with cargo-auditable, in a Rust Alpine container of
-# the runner's architecture, into target/musl/<target>/.
+# the runner's architecture, into target/musl/<target>/, with its line tables split off into release-test.debug, which
+# keeps the binary's GNU build ID (`debug-info`).
 
 # renovate: datasource=crate depName=cargo-auditable
 cargo_auditable := "0.7.8"
@@ -10,7 +11,11 @@ musl target:
     mkdir -p "target/musl/{{ target }}"
     docker run --rm -v "$PWD:/src:ro" -w /src -v "$PWD/target/musl/{{ target }}:/out" \
         -e CARGO_TARGET_DIR=/tmp/target -e SOURCE_DATE_EPOCH=0 \
+        -e CARGO_PROFILE_RELEASE_DEBUG=line-tables-only -e RUSTFLAGS=-Clink-arg=-Wl,--build-id=sha1 \
         "docker.io/library/rust:{{ rust }}" \
-        sh -euc 'cargo install --quiet --locked "cargo-auditable@{{ cargo_auditable }}"; \
+        sh -euc 'apk add --quiet --no-cache binutils; \
+            cargo install --quiet --locked "cargo-auditable@{{ cargo_auditable }}"; \
             cargo auditable build --release --locked --target "{{ target }}"; \
-            cp "/tmp/target/{{ target }}/release/release-test" /out/'
+            built="/tmp/target/{{ target }}/release/release-test"; \
+            objcopy --only-keep-debug "$built" /out/release-test.debug; \
+            objcopy --strip-all "$built" /out/release-test'
