@@ -1,8 +1,9 @@
-# Branch protection of the default branch. Issue only: Allstar reports and
-# changes nothing.
+# Branch protection of the default branch. Log only: Allstar reads classic
+# branch protection, not the rulesets this organization uses, so its issues
+# were false alarms (ossf/allstar#947). Back to `issue` once it reads them.
 optConfig:
   optOutStrategy: true
-action: issue
+action: log
 enforceDefault: true
 # The organization has a single owner, who can't approve their own pull
 # requests: a required approval would block every merge. Raise this with a
