@@ -40,6 +40,7 @@ The shared Renovate preset keeps Renovate from pinning these references.
 | [`rust-ci.yml`](.github/workflows/rust-ci.yml): the caller's `just` recipes: check, line coverage (uploaded to code coverage), MSRV, musl builds; one `Required` status | `pull_request`, `push` to the default branch | `contents: read`, `code-quality: write` | `check-recipe`, `tools`, `check-artifact-path`, `check-artifact-name`, `cache-workspaces`, `coverage-recipe`, `coverage-tools`, `upload-coverage`, `msrv-recipe`, `musl-recipe`, `musl-targets`, `working-directory`, `submodules`, `toolchain-recipe`, `go-version-file`, `allowed-endpoints` |
 | [`renovate-config.yml`](.github/workflows/renovate-config.yml): `renovate-config-validator --strict` | `pull_request` | `contents: read` | `config-files` |
 | [`security-insights.yml`](.github/workflows/security-insights.yml): the Security Insights file against the v2.2.0 schema (`cue vet`) | `pull_request` | `contents: read` | `file` (default `security-insights.yml`) |
+| [`alert.yml`](.github/workflows/alert.yml): one issue per workflow that fails on its schedule or on a push to the default branch, closed when it passes again | `workflow_run` (type `completed`) of the workflows to watch | `issues: write` | `push` (JSON list of workflow names, default `[]`) |
 
 A called workflow gets at most the permissions of the calling job, so grant
 them there. Every job hardens its runner with `step-security/harden-runner`,
@@ -395,6 +396,29 @@ jobs:
     uses: foulsystem/.github/.github/workflows/security-insights.yml@main
     # with:
     #   file: .github/security-insights.yml
+```
+
+`alert.yml` (no `concurrency` in the caller: the called job has its own; the
+`zizmor` comment accepts the trigger, which runs no code of the run it
+follows; `branches` spares a skipped run per pull request):
+
+```yaml
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs no code and reads no artifact of the run it follows
+    # Workflow names. Every scheduled workflow, and those of `push` below.
+    workflows: [ci, lint-workflows, scorecard]
+    types: [completed]
+    branches: [main]
+
+jobs:
+  alert:
+    permissions:
+      issues: write
+    uses: foulsystem/.github/.github/workflows/alert.yml@main
+    with:
+      # Also watched on their pushes to the default branch: what no pull
+      # request runs.
+      push: '["ci"]'
 ```
 
 ### Security Insights
