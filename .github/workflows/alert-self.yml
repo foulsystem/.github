@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# Opens an issue when a scheduled run of this repository fails, or a run of CI
+# on `main`, and closes it when the next one passes. Calls the reusable
+# workflow as callers do, through its local path: a `workflow_run` workflow
+# runs from `main` only, so no pull request can test alert.yml before it is
+# merged. A new scheduled workflow joins the list below.
+
+name: Alert self
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs no code and reads no artifact of the run it follows
+    workflows: [CI, Scheduled, Allstar, Scorecard publish]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  alert:
+    permissions:
+      issues: write
+    uses: ./.github/workflows/alert.yml
+    with:
+      push: '["CI"]'

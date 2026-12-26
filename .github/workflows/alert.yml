@@ -1,0 +1,80 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/SchemaStore/schemastore/refs/heads/master/src/schemas/json/github-workflow.json
+
+# Reusable: keeps one issue open per workflow of the caller that fails with
+# nobody watching, on its schedule or, for the workflows listed in `push`, on
+# a push to the default branch. A failed run opens the issue, "Scheduled NAME
+# fails" or "Pushed NAME fails", or comments on the open one; the next passing
+# run of the same kind closes it. A cancelled or skipped run says nothing
+# about the code and changes nothing. The job needs `issues: write`.
+#
+# The caller triggers on `workflow_run`, `types: [completed]`, and lists the
+# workflows to watch there: the run it follows is read from the caller's
+# event. Only the run's name, event, branch, conclusion and URL are read; no
+# code is checked out and no artifact downloaded. A pull request's run is
+# never watched, whatever its workflow is named.
+#
+# One update at a time per watched workflow, so two runs never open two
+# issues; none is cancelled.
+#
+# Egress is blocked: the GitHub CLI reaches the API only.
+
+name: Alert
+
+on:
+  workflow_call:
+    inputs:
+      push:
+        description: >-
+          JSON list of the names of the workflows also watched on their pushes
+          to the default branch. Scheduled runs are always watched.
+        type: string
+        default: "[]"
+
+permissions: {}
+
+jobs:
+  issue:
+    name: Issue
+    if: >-
+      contains(fromJSON('["success", "failure", "timed_out"]'), github.event.workflow_run.conclusion) &&
+      (github.event.workflow_run.event == 'schedule' ||
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+      contains(fromJSON(inputs.push), github.event.workflow_run.name))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    concurrency:
+      group: alert-${{ github.event.workflow_run.name }}
+      cancel-in-progress: false
+    permissions:
+      issues: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+
+      # `shell: bash` sets pipefail: a failed search stops the step instead
+      # of reading as "no open issue" and opening a second one.
+      - name: Open, update or close the issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          KIND: ${{ github.event.workflow_run.event == 'schedule' && 'Scheduled' || 'Pushed' }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          title="$KIND $WORKFLOW fails"
+          issue="$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            | jq -r --arg title "$title" 'map(select(.title == $title)) | first | .number // empty')"
+          if [ "$CONCLUSION" = success ]; then
+            if [ -n "$issue" ]; then gh issue close "$issue" --comment "Passes again: $RUN_URL"; fi
+          elif [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "Fails again ($CONCLUSION): $RUN_URL"
+          else
+            gh issue create --title "$title" --body "The run fails ($CONCLUSION): $RUN_URL"
+          fi

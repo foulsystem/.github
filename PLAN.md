@@ -115,6 +115,10 @@ All jobs: `permissions: {}` at workflow level, explicit per-job permissions,
   - `cue vet` of the caller's [OpenSSF Security Insights](https://github.com/ossf/security-insights) file against the v2.2.0 CUE schema (SHA-256-checked); CUE binary pinned, digest-checked. This repo's own `security-insights.yml` dogfoods it.
   - Input: `file` (default `security-insights.yml`).
   - Permissions: `contents: read`. Harden-runner: `block`.
+- [x] `alert.yml`
+  - Called on `workflow_run`: one issue per workflow that fails on its schedule, or on a push to the default branch for those the caller lists; a comment on the next failure, closed by the next passing run. Reads the run's metadata only. Replaces the `alert.yml` copies of foulwaf and speculaire.
+  - Input: `push` (JSON list of workflow names, default `[]`).
+  - Permissions: `issues: write`. Harden-runner: `block`.
 
 ## Phase 3 — Composite actions (`.github/actions/`)
 
@@ -146,6 +150,7 @@ ci.yml's `actions` job runs the PR's version (local path).
 
 - [x] `ci.yml` (`pull_request` → main): calls the reusable workflows via **local paths** (`uses: ./.github/workflows/lint-workflows.yml`) so a PR tests its own version; `concurrency` cancel-in-progress; `permissions: {}` top-level.
 - [x] `scheduled.yml`: daily cron → betterleaks-github, lint-workflows, scorecard (and image scan if this repo ever publishes images).
+- [x] `alert-self.yml`: calls `alert.yml` for CI on `main` and for the scheduled workflows. A `workflow_run` workflow runs from `main` only: this is the only run of `alert.yml` before its callers'.
 - [x] `scorecard-publish.yml`: this repository's Scorecard, published for the README badge. Standalone, as foulwaf's, not a caller of `scorecard.yml`: the Scorecard API verifies the calling workflow.
 - [x] Ruleset on `main` (trust-root hardening, in foulsystem/meta `rulesets.tf`): PRs only (no direct pushes), required check = `Required` (not strict), ci.yml's job that needs every other one; no force-push, no bypass. Caveat: with a single org owner, ≥1 required review would block every merge (one can't approve one's own PR) — `allstar/branch_protection.yaml` sets `requireApproval: false` for the same reason; require reviews once a second member joins.
 
