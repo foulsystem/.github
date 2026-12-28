@@ -27,6 +27,7 @@ msrv:
 # Tests in a Rust Alpine container of the runner's architecture, with the
 # image's toolchain: the one of rust-toolchain.toml would install its
 # components in the container. rust-ci.yml sets SCCACHE_DIR (`musl-sccache`).
+# Then the same build on the runner, with the zig of requirements.txt.
 musl target:
     docker run --rm -v "$PWD:/src:ro" -w /src -e CARGO_TARGET_DIR=/tmp/target \
         -v "${SCCACHE_DIR:-rust-ci-sccache}:/sccache" -e SCCACHE_DIR=/sccache -e RUSTC_WRAPPER=sccache \
@@ -37,3 +38,6 @@ musl target:
             cargo test --locked --target "{{ target }}"; \
             sccache --show-stats; \
             sccache --stop-server >/dev/null'
+    rustup toolchain install
+    rustup target add "{{ target }}"
+    cargo zigbuild --tests --locked --target "{{ target }}"

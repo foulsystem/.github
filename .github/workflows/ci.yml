@@ -165,6 +165,8 @@ jobs:
       tools: cargo-nextest@0.9.154
       coverage-tools: cargo-llvm-cov@0.9.4
       upload-coverage: false
+      musl-tools: cargo-zigbuild@0.25.1
+      musl-requirements: requirements.txt
       musl-sccache: true
       # Alpine's packages for the musl recipe, and Docker Hub, the fallback of
       # the mirrors of its Rust image.
