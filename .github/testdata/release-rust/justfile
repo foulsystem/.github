@@ -1,6 +1,6 @@
 # The recipe release-rust.yml runs (ci.yml): builds the test binary with cargo-auditable, in a Rust Alpine container of
 # the runner's architecture, into target/musl/<target>/, with its line tables split off into release-test.debug, which
-# keeps the binary's GNU build ID (`debug-info`).
+# keeps the binary's GNU build ID (`debug-info`), and release-test.txt beside them (`extra-files`).
 
 # renovate: datasource=crate depName=cargo-auditable
 cargo_auditable := "0.7.8"
@@ -18,4 +18,5 @@ musl target:
             cargo auditable build --release --locked --target "{{ target }}"; \
             built="/tmp/target/{{ target }}/release/release-test"; \
             objcopy --only-keep-debug "$built" /out/release-test.debug; \
-            objcopy --strip-all "$built" /out/release-test'
+            objcopy --strip-all "$built" /out/release-test; \
+            echo "An extra file." > /out/release-test.txt'
