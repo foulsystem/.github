@@ -69,7 +69,7 @@ jobs:
             exit 1
           fi
           digest="$(jq -r --arg name "$tarball" '.assets[] | select(.name == $name) | .digest' <<<"$release")"
-          curl -sSfL --proto '=https' --proto-redir '=https' -O "https://github.com/cue-lang/cue/releases/download/v${CUE_VERSION}/${tarball}"
+          curl -sSfL --retry 3 --proto '=https' --proto-redir '=https' -O "https://github.com/cue-lang/cue/releases/download/v${CUE_VERSION}/${tarball}"
           echo "${digest#sha256:}  ${tarball}" | sha256sum -c
           tar -xzf "$tarball" cue
           sudo install -m 0755 cue /usr/local/bin/cue
@@ -83,6 +83,6 @@ jobs:
         run: |
           set -euo pipefail
           schema="$(mktemp -d -p "$RUNNER_TEMP")/schema.cue"
-          curl -sSfL --proto '=https' --proto-redir '=https' -o "$schema" "$SCHEMA_URL"
+          curl -sSfL --retry 3 --proto '=https' --proto-redir '=https' -o "$schema" "$SCHEMA_URL"
           echo "${SCHEMA_SHA256}  ${schema}" | sha256sum -c
           cue vet -d '#SecurityInsights' "$schema" "$FILE"
