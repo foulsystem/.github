@@ -37,7 +37,7 @@ The shared Renovate preset keeps Renovate from pinning these references.
 | [`scorecard.yml`](.github/workflows/scorecard.yml): OpenSSF Scorecard, skipped off the default branch | `schedule`, `push` to the default branch | `contents: read`, `security-events: write`, `id-token: write` | `publish-results` (default `true`) |
 | [`build-image.yml`](.github/workflows/build-image.yml): builds and pushes a ghcr.io image with SLSA provenance, Syft SBOMs and a cosign signature, tagged once scan-image passes | `push` of a tag or to the default branch; `pull_request` with `push: false` | `contents: read`, `packages: write`, `attestations: write`, `id-token: write` | `image`, `tags`, `context`, `file`, `artifacts`, `platforms`, `push`, `baseline`, `allowed-endpoints` |
 | [`release-rust.yml`](.github/workflows/release-rust.yml): releases Rust binaries the caller's `just` recipe builds: archives, SBOMs, cosign signatures, SLSA provenance, optionally their debug info and files the build makes | `push` of a `v*` tag; `pull_request` with `publish: false` | `contents: write`, `attestations: write`, `id-token: write` | `binaries`, `targets`, `recipe`, `out-dir`, `working-directory`, `submodules`, `publish`, `debug-info`, `extra-files`, `allowed-endpoints` |
-| [`rust-ci.yml`](.github/workflows/rust-ci.yml): the caller's `just` recipes: check, line coverage (uploaded to code coverage), MSRV, musl builds; one `Required` status | `pull_request`, `push` to the default branch | `contents: read`, `code-quality: write` | `check-recipe`, `tools`, `check-artifact-path`, `check-artifact-name`, `cache-workspaces`, `coverage-recipe`, `coverage-tools`, `upload-coverage`, `msrv-recipe`, `musl-recipe`, `musl-targets`, `working-directory`, `submodules`, `toolchain-recipe`, `go-version-file`, `allowed-endpoints` |
+| [`rust-ci.yml`](.github/workflows/rust-ci.yml): the caller's `just` recipes: check, line coverage (uploaded to code coverage), MSRV, musl builds; one `Required` status | `pull_request`, `push` to the default branch | `contents: read`, `code-quality: write` | `check-recipe`, `tools`, `check-artifact-path`, `check-artifact-name`, `cache-workspaces`, `coverage-recipe`, `coverage-tools`, `upload-coverage`, `msrv-recipe`, `musl-recipe`, `musl-targets`, `musl-sccache`, `working-directory`, `submodules`, `toolchain-recipe`, `go-version-file`, `allowed-endpoints` |
 | [`renovate-config.yml`](.github/workflows/renovate-config.yml): `renovate-config-validator --strict` | `pull_request` | `contents: read` | `config-files` |
 | [`security-insights.yml`](.github/workflows/security-insights.yml): the Security Insights file against the v2.2.0 schema (`cue vet`) | `pull_request` | `contents: read` | `file` (default `security-insights.yml`) |
 | [`alert.yml`](.github/workflows/alert.yml): one issue per workflow that fails on its schedule or on a push to the default branch, closed when it passes again | `workflow_run` (type `completed`) of the workflows to watch | `issues: write` | `push` (JSON list of workflow names, default `[]`) |
@@ -357,6 +357,7 @@ jobs:
       submodules: true
       # msrv-recipe: ""
       # musl-targets: x86_64-unknown-linux-musl
+      # musl-sccache: true
       # toolchain-recipe: toolchain
       # cache-workspaces: fuzz
       # check-artifact-path: target/conformance-report.json
