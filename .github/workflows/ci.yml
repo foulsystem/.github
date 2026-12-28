@@ -165,10 +165,12 @@ jobs:
       tools: cargo-nextest@0.9.154
       coverage-tools: cargo-llvm-cov@0.9.4
       upload-coverage: false
-      # Docker Hub, the fallback of the mirrors of the musl recipe's Rust
-      # image.
+      musl-sccache: true
+      # Alpine's packages for the musl recipe, and Docker Hub, the fallback of
+      # the mirrors of its Rust image.
       allowed-endpoints: >
         auth.docker.io:443
+        cdn.alpinelinux.org:443
         production.cloudfront.docker.com:443
         registry-1.docker.io:443
 

@@ -16,7 +16,9 @@
 #   with it;
 # - musl: `just MUSL-RECIPE TARGET` on a runner of the target's architecture,
 #   with docker and no Rust toolchain set up: the recipe builds in a
-#   container;
+#   container. With `musl-sccache`, the job keeps the directory that
+#   SCCACHE_DIR names from one run to the next: the recipe mounts it in the
+#   container, and builds with sccache there;
 # - required: fails unless every other job succeeded or was skipped, the one
 #   status for the caller's ruleset to require.
 # An empty recipe input skips its job. The check, coverage and MSRV jobs set
@@ -32,7 +34,7 @@
 # caller's code, gets `code-quality: write`. Pull requests from forks get no
 # upload: the action skips them.
 #
-# Cache (Swatinem/rust-cache): saved by pushes to the default branch only, and
+# Cache (Swatinem/rust-cache, and actions/cache for sccache): saved by pushes to the default branch only, and
 # restored everywhere. A pull request's code can't write a cache that a
 # default-branch run restores, so it can't poison one. Go's (setup-go), which
 # can't be told not to save, is also saved by pull requests, in their own
@@ -95,6 +97,10 @@ on:
         description: "The musl job's targets, whitespace-separated: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`. Empty skips the job."
         type: string
         default: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+      musl-sccache:
+        description: Keep sccache's cache of the musl job between runs, in the directory SCCACHE_DIR names, which the recipe mounts in its container. SCCACHE_DIR is empty otherwise.
+        type: boolean
+        default: false
       working-directory:
         description: The directory of the justfile and of rust-toolchain.toml.
         type: string
@@ -510,12 +516,37 @@ jobs:
           # renovate: datasource=crate depName=just
           just-version: "1.60.0"
 
+      # sccache's directory rather than its GitHub Actions backend, which would
+      # need the cache's token in the container, and let a pull request save.
+      # The files name what the cache holds; sccache itself checks each entry.
+      - id: sccache
+        name: Restore sccache's cache
+        if: inputs.musl-sccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache
+          key: sccache-${{ matrix.target }}-${{ hashFiles(format('{0}/Cargo.lock', inputs.working-directory), format('{0}/Cargo.toml', inputs.working-directory), format('{0}/rust-toolchain.toml', inputs.working-directory)) }}
+          restore-keys: sccache-${{ matrix.target }}-
+
       - name: Build
         working-directory: ${{ inputs.working-directory }}
         env:
           RECIPE: ${{ inputs.musl-recipe }}
+          SCCACHE_DIR: ${{ inputs.musl-sccache && format('{0}/sccache', runner.temp) || '' }}
           TARGET: ${{ matrix.target }}
         run: just "$RECIPE" "$TARGET"
+
+      # The container's root wrote the files, readable by itself only.
+      - name: Own sccache's cache
+        if: inputs.musl-sccache && steps.sccache.outputs.cache-hit != 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        run: sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/sccache"
+
+      - name: Save sccache's cache
+        if: inputs.musl-sccache && steps.sccache.outputs.cache-hit != 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache
+          key: ${{ steps.sccache.outputs.cache-primary-key }}
 
   # A skipped job passes: an empty recipe input skips its job on purpose, and
   # a job skipped because a job it needs failed leaves that failure here.
