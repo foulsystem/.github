@@ -15,10 +15,11 @@
 # - msrv: `just MSRV-RECIPE`, which installs the MSRV toolchain and checks
 #   with it;
 # - musl: `just MUSL-RECIPE TARGET` on a runner of the target's architecture,
-#   with docker and no Rust toolchain set up: the recipe builds in a
-#   container. With `musl-sccache`, the job keeps the directory that
-#   SCCACHE_DIR names from one run to the next: the recipe mounts it in the
-#   container, and builds with sccache there;
+#   with docker, rustup and no Rust toolchain set up: the recipe builds in a
+#   container, or on the runner with the `musl-tools` and the packages of
+#   `musl-requirements`, e.g. cargo-zigbuild and zig. With `musl-sccache`, the
+#   job keeps the directory that SCCACHE_DIR names from one run to the next: a
+#   recipe that builds in a container mounts it there;
 # - required: fails unless every other job succeeded or was skipped, the one
 #   status for the caller's ruleset to require.
 # An empty recipe input skips its job. The check, coverage and MSRV jobs set
@@ -97,8 +98,16 @@ on:
         description: "The musl job's targets, whitespace-separated: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`. Empty skips the job."
         type: string
         default: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+      musl-tools:
+        description: The tools the musl job installs, as `tools`, e.g. `cargo-zigbuild@0.25.1,sccache@0.23.0`.
+        type: string
+        default: ""
+      musl-requirements:
+        description: A pip requirements file of the packages the musl job installs, relative to `working-directory`, each with its hashes, e.g. for `ziglang`, zig's package. Set, it also allows PyPI's endpoints. Empty installs none.
+        type: string
+        default: ""
       musl-sccache:
-        description: Keep sccache's cache of the musl job between runs, in the directory SCCACHE_DIR names, which the recipe mounts in its container. SCCACHE_DIR is empty otherwise.
+        description: Keep sccache's cache of the musl job between runs, in the directory SCCACHE_DIR names, which a recipe that builds in a container mounts there. SCCACHE_DIR is empty otherwise.
         type: boolean
         default: false
       working-directory:
@@ -478,6 +487,7 @@ jobs:
             release-assets.githubusercontent.com:443
             static.crates.io:443
             static.rust-lang.org:443
+            ${{ inputs.musl-requirements != '' && 'files.pythonhosted.org:443 pypi.org:443' || '' }}
             ${{ inputs.allowed-endpoints }}
 
       # Docker Hub's pull limits: pull docker.io images from public mirrors
@@ -516,6 +526,25 @@ jobs:
           # renovate: datasource=crate depName=just
           just-version: "1.60.0"
 
+      - name: Install the tools
+        if: inputs.musl-tools != ''
+        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with:
+          tool: ${{ inputs.musl-tools }}
+          fallback: none
+
+      # In a virtual environment, as Ubuntu's Python asks. Its python3 comes
+      # first on the recipe's PATH: cargo-zigbuild finds zig through it.
+      - name: Install the Python packages
+        if: inputs.musl-requirements != ''
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          REQUIREMENTS: ${{ inputs.musl-requirements }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --require-hashes --only-binary :all: -r "$REQUIREMENTS"
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
+
       # sccache's directory rather than its GitHub Actions backend, which would
       # need the cache's token in the container, and let a pull request save.
       # The files name what the cache holds; sccache itself checks each entry.
@@ -536,7 +565,7 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: just "$RECIPE" "$TARGET"
 
-      # The container's root wrote the files, readable by itself only.
+      # A container's root writes files that only it can read.
       - name: Own sccache's cache
         if: inputs.musl-sccache && steps.sccache.outputs.cache-hit != 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         run: sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/sccache"
