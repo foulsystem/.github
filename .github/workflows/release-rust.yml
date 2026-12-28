@@ -2,8 +2,10 @@
 
 # Reusable: releases the calling repository's Rust binaries, for a `v*` tag
 # push. One archive per target, `REPO-TAG-TARGET.tar.gz`, holds the binaries
-# and the repository's LICENSE, NOTICE and README files. The GitHub Release,
-# with generated notes, gets each archive with:
+# and the repository's LICENSE, NOTICE and README files, and with
+# `extra-files`, files the build makes, e.g. the licence texts of the
+# binaries' crates. The GitHub Release, with generated notes, gets each
+# archive with:
 # - its SPDX SBOM, made by Syft (`.spdx.json`), also attested;
 # - its cosign keyless signature bundle (`.sigstore.json`);
 # - a SLSA build provenance attestation;
@@ -81,6 +83,10 @@ on:
         description: Also release the binaries' debug info, which the recipe leaves beside each binary as `BINARY.debug`, in `REPO-TAG-TARGET.debug.tar.gz`. On Linux, each file must carry its binary's GNU build ID.
         type: boolean
         default: false
+      extra-files:
+        description: Files the recipe leaves in `out-dir`, whitespace-separated, to add to the archive and to the `bin-TARGET` artifact, e.g. generated licence texts. Names, not paths. The binaries and the repository's LICENSE, NOTICE and README files win over one of the same name in the archive.
+        type: string
+        default: ""
       allowed-endpoints:
         description: The endpoints the recipe needs besides GitHub and crates.io, space-separated, e.g. `registry-1.docker.io:443 *.example.com:443`. Docker Hub images come from its mirrors first, which the builds allow; Docker Hub's endpoints (`auth.docker.io:443 production.cloudfront.docker.com:443 registry-1.docker.io:443`) allow the fallback. Set, it blocks the Linux builds' egress to all others. Empty audits it.
         type: string
@@ -110,6 +116,7 @@ jobs:
         name: Check the inputs
         env:
           BINARIES: ${{ inputs.binaries }}
+          EXTRA_FILES: ${{ inputs.extra-files }}
           PUBLISH: ${{ inputs.publish }}
           TARGETS: ${{ inputs.targets }}
         run: |
@@ -135,6 +142,13 @@ jobs:
           for binary in "${binaries[@]}"; do
             if [[ ! "$binary" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then
               echo "::error title=Invalid binary name::$binary"
+              exit 1
+            fi
+          done
+          read -ra extra_files -d '' <<< "$EXTRA_FILES" || true
+          for file in "${extra_files[@]}"; do
+            if [[ ! "$file" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then
+              echo "::error title=Invalid extra file name::$file"
               exit 1
             fi
           done
@@ -243,6 +257,7 @@ jobs:
         env:
           BINARIES: ${{ inputs.binaries }}
           DEBUG_INFO: ${{ inputs.debug-info }}
+          EXTRA_FILES: ${{ inputs.extra-files }}
           OUT_DIR: ${{ inputs.out-dir }}
           TARGET: ${{ matrix.target }}
         run: |
@@ -264,6 +279,15 @@ jobs:
               cp "$out/$binary.debug" "$RUNNER_TEMP/debug/"
             fi
           done
+          # Unquoted: the plan job checked the names, and macOS' bash 3.2 takes
+          # an empty array for an unset variable.
+          for file in $EXTRA_FILES; do
+            if [[ ! -f "$out/$file" || -L "$out/$file" ]]; then
+              echo "::error::No extra file $out/$file: the recipe must leave it there."
+              exit 1
+            fi
+            cp "$out/$file" "$RUNNER_TEMP/bin/"
+          done
 
       - name: Upload the binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -283,8 +307,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Runs none of the caller's code: it reads the binaries, the LICENSE, NOTICE
-  # and README files, and the commit time (the archives' timestamps).
+  # Runs none of the caller's code: it reads the binaries, the extra files, the
+  # LICENSE, NOTICE and README files, and the commit time (the archives'
+  # timestamps).
   package:
     name: Package ${{ matrix.target }}
     needs: [plan, build]
@@ -337,6 +362,7 @@ jobs:
         name: Pack
         env:
           BINARIES: ${{ inputs.binaries }}
+          EXTRA_FILES: ${{ inputs.extra-files }}
           PREFIX: ${{ needs.plan.outputs.prefix }}
           TARGET: ${{ matrix.target }}
           VERSION: ${{ needs.plan.outputs.version }}
@@ -345,6 +371,8 @@ jobs:
           name="$PREFIX-$TARGET"
           stage="$RUNNER_TEMP/stage/$name"
           mkdir -p "$stage" "$RUNNER_TEMP/dist"
+          # First: the binaries and the repository's files replace a namesake.
+          for file in $EXTRA_FILES; do install -m 644 "$RUNNER_TEMP/bin/$file" "$stage/"; done
           read -ra binaries -d '' <<< "$BINARIES" || true
           for binary in "${binaries[@]}"; do
             install -m 755 "$RUNNER_TEMP/bin/$binary" "$stage/"
