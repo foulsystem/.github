@@ -121,6 +121,7 @@ jobs:
       working-directory: .github/testdata/release-rust
       debug-info: true
       extra-files: release-test.txt
+      repository-files: .github/testdata/release-rust/justfile
       publish: false
       # Docker Hub, the fallback of the mirrors of the recipe's Rust image.
       allowed-endpoints: >

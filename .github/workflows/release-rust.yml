@@ -10,7 +10,8 @@
 # - its cosign keyless signature bundle (`.sigstore.json`);
 # - a SLSA build provenance attestation;
 # with `debug-info`, `REPO-TAG-TARGET.debug.tar.gz`, the binaries' debug info,
-# signed and in the same provenance; and `SHA256SUMS`.
+# signed and in the same provenance; with `repository-files`, those files of the
+# repository at the tag, as they are; and `SHA256SUMS`.
 #
 # The caller's `just RECIPE TARGET` builds, on a runner of the target's
 # architecture, and leaves the binaries in `out-dir`: one recipe for CI and
@@ -87,6 +88,10 @@ on:
         description: Files the recipe leaves in `out-dir`, whitespace-separated, to add to the archive and to the `bin-TARGET` artifact, e.g. generated licence texts. Names, not paths. The binaries and the repository's LICENSE, NOTICE and README files win over one of the same name in the archive.
         type: string
         default: ""
+      repository-files:
+        description: Files of the repository to release as they are, whitespace-separated paths from its root, e.g. `schema/config.schema.json`. Each is released under its file name.
+        type: string
+        default: ""
       allowed-endpoints:
         description: The endpoints the recipe needs besides GitHub and crates.io, space-separated, e.g. `registry-1.docker.io:443 *.example.com:443`. Docker Hub images come from its mirrors first, which the builds allow; Docker Hub's endpoints (`auth.docker.io:443 production.cloudfront.docker.com:443 registry-1.docker.io:443`) allow the fallback. Set, it blocks the Linux builds' egress to all others. Empty audits it.
         type: string
@@ -118,6 +123,7 @@ jobs:
           BINARIES: ${{ inputs.binaries }}
           EXTRA_FILES: ${{ inputs.extra-files }}
           PUBLISH: ${{ inputs.publish }}
+          REPOSITORY_FILES: ${{ inputs.repository-files }}
           TARGETS: ${{ inputs.targets }}
         run: |
           set -euo pipefail
@@ -149,6 +155,13 @@ jobs:
           for file in "${extra_files[@]}"; do
             if [[ ! "$file" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then
               echo "::error title=Invalid extra file name::$file"
+              exit 1
+            fi
+          done
+          read -ra repository_files -d '' <<< "$REPOSITORY_FILES" || true
+          for file in "${repository_files[@]}"; do
+            if [[ ! "$file" =~ ^([A-Za-z0-9_.][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*$ || "/$file" == */../* ]]; then
+              echo "::error title=Invalid repository file::$file"
               exit 1
             fi
           done
@@ -341,6 +354,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Here, as pull requests run this job and not the publish one.
+      - name: Check the repository files
+        if: inputs.repository-files != ''
+        env:
+          REPOSITORY_FILES: ${{ inputs.repository-files }}
+        run: |
+          set -euo pipefail
+          read -ra files -d '' <<< "$REPOSITORY_FILES" || true
+          for file in "${files[@]}"; do
+            if [[ ! -f "$file" || -L "$file" ]]; then
+              echo "::error title=No such repository file::$file"
+              exit 1
+            fi
+          done
 
       - name: Download the binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -549,6 +577,29 @@ jobs:
               --certificate-identity-regexp '^https://github\.com/foulsystem/\.github/\.github/workflows/release-rust\.yml@' \
               --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
               --certificate-github-workflow-sha "$GITHUB_SHA"
+          done
+
+      # After the check, which takes the planned files only.
+      - name: Checkout
+        if: inputs.repository-files != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Add the repository files
+        if: inputs.repository-files != ''
+        env:
+          DIST: ${{ runner.temp }}/dist
+          REPOSITORY_FILES: ${{ inputs.repository-files }}
+        run: |
+          set -euo pipefail
+          read -ra files -d '' <<< "$REPOSITORY_FILES" || true
+          for file in "${files[@]}"; do
+            if [[ -e "$DIST/${file##*/}" ]]; then
+              echo "::error title=Two release files of one name::${file##*/}"
+              exit 1
+            fi
+            cp -- "$file" "$DIST/"
           done
 
       - name: Publish the release
