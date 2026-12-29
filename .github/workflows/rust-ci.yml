@@ -245,7 +245,7 @@ jobs:
       # install-action doesn't know fails (also in the coverage job).
       - name: Install the tools
         if: inputs.tools != ''
-        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: ${{ inputs.tools }}
           fallback: none
@@ -333,7 +333,7 @@ jobs:
 
       - name: Install the tools
         if: inputs.coverage-tools != ''
-        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: ${{ inputs.coverage-tools }}
           fallback: none
@@ -528,7 +528,7 @@ jobs:
 
       - name: Install the tools
         if: inputs.musl-tools != ''
-        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: ${{ inputs.musl-tools }}
           fallback: none
