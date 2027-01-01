@@ -540,6 +540,9 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
         env:
           REQUIREMENTS: ${{ inputs.musl-requirements }}
+          # pip runs `rustc --version` and kills it after 0.5 s, in the middle of
+          # rustup's install of the caller's toolchain, which then can't finish.
+          RUSTUP_AUTO_INSTALL: "0"
         run: |
           python3 -m venv "$RUNNER_TEMP/python"
           "$RUNNER_TEMP/python/bin/pip" install --require-hashes --only-binary :all: -r "$REQUIREMENTS"
